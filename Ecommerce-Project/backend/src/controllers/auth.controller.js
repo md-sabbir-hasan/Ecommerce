@@ -1,54 +1,49 @@
-// src/controllers/auth.controller.js — Authentication controller (skeleton)
-
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { z } from 'zod';
-import prisma from '../database/client.js';
+// src/controllers/auth.controller.js
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { validate } from '../utils/validate.js';
-import { AppError } from '../utils/AppError.js';
-
-const loginSchema = z.object({
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-});
-
-function signToken(userId) {
-  return jwt.sign({ sub: userId }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  });
-}
+import { loginSchema, refreshSchema, logoutSchema } from '../validators/auth.validator.js';
+import {
+  loginUser,
+  refreshAuthToken,
+  logoutUser,
+  getUserProfile,
+} from '../services/auth.service.js';
 
 export async function login(req, res, next) {
   try {
-    const { email, password } = validate(loginSchema, req.body);
-
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user || !user.isActive) {
-      throw new AppError('Invalid credentials', 401);
-    }
-
-    const passwordMatch = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordMatch) {
-      throw new AppError('Invalid credentials', 401);
-    }
-
-    const token = signToken(user.id);
-
-    return ApiResponse.success(res, {
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-      },
-    }, 'Login successful');
+    const data = validate(loginSchema, req.body);
+    const result = await loginUser(data);
+    return ApiResponse.success(res, result, 'Login successful');
   } catch (error) {
     next(error);
   }
 }
 
-export async function getMe(req, res) {
-  return ApiResponse.success(res, req.user, 'User profile retrieved');
+export async function refresh(req, res, next) {
+  try {
+    const { refreshToken } = validate(refreshSchema, req.body);
+    const result = await refreshAuthToken(refreshToken);
+    return ApiResponse.success(res, result, 'Token refreshed successfully');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function logout(req, res, next) {
+  try {
+    const { refreshToken } = validate(logoutSchema, req.body || {});
+    await logoutUser(req.user.id, refreshToken);
+    return ApiResponse.success(res, null, 'Logged out successfully');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getMe(req, res, next) {
+  try {
+    const profile = await getUserProfile(req.user.id);
+    return ApiResponse.success(res, profile, 'User profile retrieved');
+  } catch (error) {
+    next(error);
+  }
 }

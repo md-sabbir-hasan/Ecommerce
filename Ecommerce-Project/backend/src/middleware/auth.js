@@ -17,7 +17,7 @@ export async function authenticate(req, res, next) {
     // Attach user to request
     const user = await prisma.user.findUnique({
       where: { id: decoded.sub },
-      select: { id: true, email: true, role: true, isActive: true },
+      select: { id: true, email: true, name: true, role: true, isActive: true },
     });
 
     if (!user || !user.isActive) {

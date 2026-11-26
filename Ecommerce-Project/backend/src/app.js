@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 
 import { apiRouter } from './routes/index.js';
+import { apiLimiter } from './middleware/rateLimiter.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFoundHandler.js';
 import logger from './utils/logger.js';
@@ -49,7 +50,7 @@ if (process.env.NODE_ENV !== 'test') {
 
 // ── API Routes ───────────────────────────────────────────────
 const API_VERSION = process.env.API_VERSION || 'v1';
-app.use(`/api/${API_VERSION}`, apiRouter);
+app.use(`/api/${API_VERSION}`, apiLimiter, apiRouter);
 
 // ── 404 & Error handlers ─────────────────────────────────────
 app.use(notFoundHandler);

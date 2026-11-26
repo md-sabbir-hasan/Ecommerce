@@ -27,8 +27,9 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       localStorage.removeItem('auth_token')
-      // Redirect to login for protected routes
-      if (window.location.pathname.startsWith('/admin')) {
+      // Redirect to login for protected admin routes, avoiding redirect loops
+      const path = window.location.pathname
+      if (path.startsWith('/admin') && !path.startsWith('/admin/login')) {
         window.location.href = '/admin/login'
       }
     }
