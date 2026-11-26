@@ -116,6 +116,14 @@
           }
         },
         {
+          "name": "List Products (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/products/admin?page=1&limit=10&includeInactive=true"
+          }
+        },
+        {
           "name": "Create Product (Admin)",
           "request": {
             "method": "POST",
@@ -209,7 +217,7 @@
         },
         {
           "name": "Track Order (Public)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/orders/track/{{orderNumber}}" }
+          "request": { "method": "GET", "url": "{{baseUrl}}/orders/track/{{orderNumber}}?phone=01812345678" }
         },
         {
           "name": "List Orders (Admin)",

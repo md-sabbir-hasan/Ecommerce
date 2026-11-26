@@ -25,3 +25,14 @@ export const authLimiter = rateLimit({
     message: 'Too many authentication attempts, please try again later.',
   },
 });
+
+export const trackingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.TRACKING_RATE_LIMIT_MAX) || 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many order tracking requests, please try again later.',
+  },
+});

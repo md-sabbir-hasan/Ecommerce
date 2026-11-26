@@ -9,12 +9,13 @@ import {
   cancelOrder,
 } from '../controllers/order.controller.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { trackingLimiter } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
 // Public
 router.post('/', createOrder);
-router.get('/track/:orderNumber', trackOrder);
+router.get('/track/:orderNumber', trackingLimiter, trackOrder);
 
 // Admin
 router.get('/', authenticate, authorize('ADMIN', 'STAFF'), listOrders);

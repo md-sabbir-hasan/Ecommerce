@@ -5,6 +5,7 @@ import {
   createOrderSchema,
   updateOrderStatusSchema,
   cancelOrderSchema,
+  trackOrderQuerySchema,
 } from '../validators/order.validator.js';
 import * as orderService from '../services/order.service.js';
 
@@ -20,7 +21,8 @@ export async function createOrder(req, res, next) {
 
 export async function trackOrder(req, res, next) {
   try {
-    const order = await orderService.trackOrderByNumber(req.params.orderNumber);
+    const { phone } = validate(trackOrderQuerySchema, req.query);
+    const order = await orderService.trackOrderByNumber(req.params.orderNumber, phone);
     return ApiResponse.success(res, order, 'Order tracking retrieved');
   } catch (error) {
     next(error);

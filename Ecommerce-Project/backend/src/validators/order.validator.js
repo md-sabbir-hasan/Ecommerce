@@ -39,3 +39,7 @@ export const updateOrderStatusSchema = z.object({
 export const cancelOrderSchema = z.object({
   note: z.string().max(500).optional().nullable(),
 });
+
+export const trackOrderQuerySchema = z.object({
+  phone: bdPhoneSchema,
+});

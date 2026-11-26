@@ -64,7 +64,10 @@ export async function listProducts(query = {}) {
       include: {
         category: { select: { id: true, name: true, slug: true } },
         images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
-        variants: { where: { isActive: true }, orderBy: { createdAt: 'asc' } },
+        variants: {
+          ...(query.includeInactiveVariants === 'true' ? {} : { where: { isActive: true } }),
+          orderBy: { createdAt: 'asc' },
+        },
       },
     }),
   ]);
@@ -136,6 +139,13 @@ export async function createProduct(data) {
     if (!cat) throw new AppError('Category not found', 404);
   }
 
+  const hasVariants = Array.isArray(data.variants) && data.variants.length > 0;
+  const computedStock = hasVariants
+    ? data.variants
+        .filter((v) => v.isActive !== false)
+        .reduce((sum, v) => sum + (v.stock ?? 0), 0)
+    : data.stock ?? 0;
+
   const created = await prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
       data: {
@@ -146,7 +156,7 @@ export async function createProduct(data) {
         description: data.description || null,
         price: data.price,
         discountPrice: data.discountPrice ?? null,
-        stock: data.stock ?? 0,
+        stock: computedStock,
         isActive: data.isActive ?? true,
         isFeatured: data.isFeatured ?? false,
         categoryId: data.categoryId || null,
@@ -256,7 +266,7 @@ export async function updateProduct(id, data) {
     if (Array.isArray(data.variants)) {
       for (const v of data.variants) {
         if (v.id) {
-          await tx.productVariant.update({
+          const updatedVar = await tx.productVariant.update({
             where: { id: v.id },
             data: {
               sku: v.sku || null,
@@ -267,6 +277,7 @@ export async function updateProduct(id, data) {
               isActive: v.isActive ?? true,
             },
           });
+          await syncInventoryTx(tx, { productId: id, variantId: updatedVar.id, quantity: updatedVar.stock });
         } else {
           const createdVar = await tx.productVariant.create({
             data: {
@@ -284,7 +295,20 @@ export async function updateProduct(id, data) {
       }
     }
 
-    if (data.stock !== undefined) {
+    // Enforce aggregate stock consistency if product has active variants
+    const activeVariants = await tx.productVariant.findMany({
+      where: { productId: id, isActive: true },
+      select: { stock: true },
+    });
+
+    if (activeVariants.length > 0) {
+      const aggregateStock = activeVariants.reduce((sum, v) => sum + v.stock, 0);
+      await tx.product.update({
+        where: { id },
+        data: { stock: aggregateStock },
+      });
+      await syncInventoryTx(tx, { productId: id, variantId: null, quantity: aggregateStock });
+    } else if (data.stock !== undefined) {
       await syncInventoryTx(tx, { productId: id, variantId: null, quantity: product.stock });
     }
 

@@ -45,74 +45,49 @@ export async function createOrGetCustomer(data) {
 }
 
 export async function upsertCustomerForOrderTx(tx, customerData, deliveryArea) {
-  const existing = await tx.customer.findUnique({
+  const customer = await tx.customer.upsert({
     where: { phone: customerData.phone },
-    include: { addresses: true },
-  });
-
-  if (existing) {
-    // Update primary snapshot and create address if new
-    const customer = await tx.customer.update({
-      where: { id: existing.id },
-      data: {
-        name: customerData.name,
-        email: customerData.email || existing.email,
-        address: customerData.address,
-        district: customerData.district,
-        area: deliveryArea,
-      },
-    });
-
-    const matchingAddress = existing.addresses.find(
-      (a) =>
-        a.addressLine.toLowerCase() === customerData.address.toLowerCase() &&
-        a.district.toLowerCase() === customerData.district.toLowerCase()
-    );
-
-    const address =
-      matchingAddress ||
-      (await tx.address.create({
-        data: {
-          customerId: customer.id,
-          label: 'Delivery',
-          recipientName: customerData.name,
-          phone: customerData.phone,
-          addressLine: customerData.address,
-          district: customerData.district,
-          thana: customerData.thana || null,
-          area: deliveryArea,
-          isDefault: existing.addresses.length === 0,
-        },
-      }));
-
-    return { customer, address };
-  }
-
-  const customer = await tx.customer.create({
-    data: {
+    update: {
+      name: customerData.name,
+      ...(customerData.email ? { email: customerData.email } : {}),
+      address: customerData.address,
+      district: customerData.district,
+      area: deliveryArea,
+    },
+    create: {
       name: customerData.name,
       phone: customerData.phone,
       email: customerData.email || null,
       address: customerData.address,
       district: customerData.district,
       area: deliveryArea,
-      addresses: {
-        create: {
-          label: 'Home',
-          recipientName: customerData.name,
-          phone: customerData.phone,
-          addressLine: customerData.address,
-          district: customerData.district,
-          thana: customerData.thana || null,
-          area: deliveryArea,
-          isDefault: true,
-        },
-      },
     },
     include: { addresses: true },
   });
 
-  return { customer, address: customer.addresses[0] };
+  const matchingAddress = customer.addresses.find(
+    (a) =>
+      a.addressLine.toLowerCase() === customerData.address.toLowerCase() &&
+      a.district.toLowerCase() === customerData.district.toLowerCase()
+  );
+
+  const address =
+    matchingAddress ||
+    (await tx.address.create({
+      data: {
+        customerId: customer.id,
+        label: customer.addresses.length === 0 ? 'Home' : 'Delivery',
+        recipientName: customerData.name,
+        phone: customerData.phone,
+        addressLine: customerData.address,
+        district: customerData.district,
+        thana: customerData.thana || null,
+        area: deliveryArea,
+        isDefault: customer.addresses.length === 0,
+      },
+    }));
+
+  return { customer, address };
 }
 
 export async function listCustomers(query = {}) {

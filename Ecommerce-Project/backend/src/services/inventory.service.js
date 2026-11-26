@@ -48,7 +48,7 @@ export async function deductStockTx(tx, items) {
       const variant = await tx.productVariant.findUnique({ where: { id: variantId } });
       await syncInventoryTx(tx, { productId, variantId, quantity: variant.stock });
 
-      // Keep product aggregate stock consistent if >= quantity
+      // Keep product aggregate stock consistent atomically
       const prodUpdated = await tx.product.updateMany({
         where: { id: productId, stock: { gte: quantity } },
         data: { stock: { decrement: quantity } },
@@ -56,6 +56,18 @@ export async function deductStockTx(tx, items) {
       if (prodUpdated.count > 0) {
         const prod = await tx.product.findUnique({ where: { id: productId } });
         await syncInventoryTx(tx, { productId, variantId: null, quantity: prod.stock });
+      } else {
+        // Resync from active variants sum if aggregate was previously out of sync
+        const agg = await tx.productVariant.aggregate({
+          where: { productId, isActive: true },
+          _sum: { stock: true },
+        });
+        const syncedStock = agg._sum.stock ?? 0;
+        await tx.product.update({
+          where: { id: productId },
+          data: { stock: syncedStock },
+        });
+        await syncInventoryTx(tx, { productId, variantId: null, quantity: syncedStock });
       }
     } else {
       const updatedProduct = await tx.product.updateMany({

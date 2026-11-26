@@ -49,6 +49,13 @@ export async function createOrder(payload) {
         if (!variant) {
           throw new AppError(`Selected variant not found for ${product.name}`, 404);
         }
+      } else {
+        const activeVariantCount = await tx.productVariant.count({
+          where: { productId: product.id, isActive: true },
+        });
+        if (activeVariantCount > 0) {
+          throw new AppError(`Please select a variant for ${product.name}`, 400);
+        }
       }
 
       const regularPrice = Number(product.price);
@@ -125,7 +132,7 @@ export async function createOrder(payload) {
   });
 }
 
-export async function trackOrderByNumber(orderNumber) {
+export async function trackOrderByNumber(orderNumber, normalizedPhone) {
   const order = await prisma.order.findUnique({
     where: { orderNumber },
     select: {
@@ -139,6 +146,10 @@ export async function trackOrderByNumber(orderNumber) {
       paymentMethod: true,
       paymentStatus: true,
       shippingDistrict: true,
+      shippingPhone: true,
+      customer: {
+        select: { phone: true },
+      },
       createdAt: true,
       updatedAt: true,
       items: {
@@ -162,11 +173,17 @@ export async function trackOrderByNumber(orderNumber) {
     },
   });
 
-  if (!order) {
-    throw new AppError('Order not found', 404);
+  const matchesPhone =
+    order &&
+    (order.shippingPhone === normalizedPhone || order.customer?.phone === normalizedPhone);
+
+  if (!matchesPhone) {
+    throw new AppError('Order not found or phone number does not match', 404);
   }
 
-  return order;
+  // Strip internal verification fields before returning
+  const { shippingPhone: _sp, customer: _cust, ...safeOrder } = order;
+  return safeOrder;
 }
 
 export async function listOrders(query = {}) {

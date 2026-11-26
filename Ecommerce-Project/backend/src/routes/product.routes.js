@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import {
   listProducts,
+  listAdminProducts,
   getProductBySlug,
   createProduct,
   updateProduct,
@@ -11,6 +12,9 @@ import {
 import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = Router();
+
+// Admin listing (must be before /:slug)
+router.get('/admin', authenticate, authorize('ADMIN', 'STAFF'), listAdminProducts);
 
 // Public
 router.get('/', listProducts);

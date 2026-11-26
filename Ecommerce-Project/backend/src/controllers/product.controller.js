@@ -11,13 +11,24 @@ import * as productService from '../services/product.service.js';
 
 export async function listProducts(req, res, next) {
   try {
-    const isAdmin = req.user && ['ADMIN', 'STAFF'].includes(req.user.role);
-    const query = { ...req.query };
-    if (!isAdmin) {
-      delete query.includeInactive;
-    }
+    const query = { ...req.query, includeInactive: 'false' };
+    delete query.isActive;
     const result = await productService.listProducts(query);
     return ApiResponse.success(res, result, 'Products retrieved');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listAdminProducts(req, res, next) {
+  try {
+    const query = {
+      ...req.query,
+      includeInactive: req.query.includeInactive ?? 'true',
+      includeInactiveVariants: 'true',
+    };
+    const result = await productService.listProducts(query);
+    return ApiResponse.success(res, result, 'Admin products retrieved');
   } catch (error) {
     next(error);
   }
