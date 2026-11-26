@@ -57,6 +57,7 @@ Validation/client/server errors:
 - `PATCH /orders/:id/status` — **(Admin/Staff)** Transition status (`PENDING -> CONFIRMED -> SHIPPED -> DELIVERED`, or `-> CANCELLED` which restores stock)
 - `PATCH /orders/:id/cancel` — **(Admin/Staff)** Cancel order and restore stock
 
-### Store Settings (Admin/Staff)
+### Store Settings
+- `GET /settings/public` — Public store branding & delivery charge settings
 - `GET /settings` — **(Admin/Staff)** Get store & delivery charge settings
 - `PUT /settings` — **(Admin)** Update store & delivery charge settings
