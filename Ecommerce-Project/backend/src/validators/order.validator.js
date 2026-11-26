@@ -20,6 +20,18 @@ export const createOrderSchema = z.object({
   deliveryArea: z.enum(['INSIDE_DHAKA', 'OUTSIDE_DHAKA']),
   paymentMethod: z.enum(['CASH_ON_DELIVERY']).optional().default('CASH_ON_DELIVERY'),
   note: z.string().max(1000).optional().nullable(),
+  website: z.string().max(200).optional().nullable(), // Honeypot field (must remain empty)
+  sessionId: z.string().max(120).optional().nullable(),
+  tracking: z
+    .object({
+      eventId: z.string().max(120).optional().nullable(),
+      fbp: z.string().max(200).optional().nullable(),
+      fbc: z.string().max(200).optional().nullable(),
+      gaClientId: z.string().max(120).optional().nullable(),
+      sourceUrl: z.string().max(500).optional().nullable(),
+    })
+    .optional()
+    .nullable(),
   items: z
     .array(
       z.object({
@@ -34,6 +46,15 @@ export const createOrderSchema = z.object({
 export const updateOrderStatusSchema = z.object({
   status: z.enum(['PENDING', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED']),
   note: z.string().max(500).optional().nullable(),
+});
+
+export const updatePaymentStatusSchema = z.object({
+  paymentStatus: z.enum(['UNPAID', 'PAID', 'REFUNDED']),
+});
+
+export const dispatchCourierSchema = z.object({
+  provider: z.enum(['STEADFAST']).optional().default('STEADFAST'),
+  markShipped: z.boolean().optional().default(true),
 });
 
 export const cancelOrderSchema = z.object({

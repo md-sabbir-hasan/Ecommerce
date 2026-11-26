@@ -5,6 +5,9 @@ import { AppError } from '../utils/AppError.js';
 import { upsertCustomerForOrderTx } from './customer.service.js';
 import { calculateDeliveryCharge } from './settings.service.js';
 import { deductStockTx, restoreStockTx } from './inventory.service.js';
+import { sendNewOrderTelegramAlert } from './telegram.service.js';
+import { trackServerSidePurchase } from './analytics.service.js';
+import { getCourierAdapter } from './courier/CourierFactory.js';
 
 const VALID_TRANSITIONS = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
@@ -20,10 +23,50 @@ function generateOrderNumber() {
   return `ORD-${datePart}-${randPart}`;
 }
 
-export async function createOrder(payload) {
-  const { customer: customerInput, deliveryArea, paymentMethod, note, items } = payload;
+function buildItemsSignature(items = []) {
+  return [...items]
+    .map((i) => `${i.productId}:${i.variantId || ''}:${i.quantity}`)
+    .sort()
+    .join('|');
+}
 
-  return prisma.$transaction(async (tx) => {
+export async function createOrder(payload, options = {}) {
+  const { customer: customerInput, deliveryArea, paymentMethod, note, items, website, sessionId, tracking } = payload;
+
+  // 0a. Honeypot anti-bot guard
+  if (website && String(website).trim().length > 0) {
+    throw new AppError('Order submission rejected', 400);
+  }
+
+  // 0b. Duplicate order guard (same phone + identical items within configurable window)
+  if (!options.skipDuplicateCheck) {
+    const windowMinutes = Number(process.env.DUPLICATE_ORDER_WINDOW_MINUTES) || 15;
+    const cutoff = new Date(Date.now() - windowMinutes * 60 * 1000);
+    const recentOrders = await prisma.order.findMany({
+      where: {
+        shippingPhone: customerInput.phone,
+        status: { not: 'CANCELLED' },
+        createdAt: { gte: cutoff },
+      },
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+
+    const incomingSig = buildItemsSignature(items);
+    const duplicate = recentOrders.find(
+      (ord) => buildItemsSignature(ord.items) === incomingSig
+    );
+
+    if (duplicate) {
+      throw new AppError(
+        `A duplicate order (${duplicate.orderNumber}) was already placed recently with this phone number. Please wait a few minutes or contact support.`,
+        409
+      );
+    }
+  }
+
+  const order = await prisma.$transaction(async (tx) => {
     // 1. Upsert customer & delivery address
     const { customer, address } = await upsertCustomerForOrderTx(tx, customerInput, deliveryArea);
 
@@ -111,6 +154,8 @@ export async function createOrder(payload) {
         shippingPhone: customerInput.phone,
         shippingDistrict: customerInput.district,
         deliveryAddress: customerInput.address,
+        clientEventId: tracking?.eventId || null,
+        ipAddress: options.ipAddress || null,
         items: {
           create: preparedItems,
         },
@@ -130,6 +175,37 @@ export async function createOrder(payload) {
 
     return order;
   });
+
+  // Mark matching incomplete order(s) as converted (best-effort)
+  try {
+    const conditions = [];
+    if (sessionId) conditions.push({ sessionId });
+    if (customerInput.phone) conditions.push({ phone: customerInput.phone });
+    if (conditions.length > 0) {
+      await prisma.incompleteOrder.updateMany({
+        where: {
+          status: { in: ['NEW', 'CONTACTED', 'CONFIRMED'] },
+          OR: conditions,
+        },
+        data: {
+          status: 'CONVERTED',
+          convertedOrderId: order.id,
+        },
+      });
+    }
+  } catch {
+    // Non-critical
+  }
+
+  // Fire-and-forget Telegram alert & Server-Side CAPI / GA4 MP tracking
+  void sendNewOrderTelegramAlert(order);
+  void trackServerSidePurchase(order, {
+    ...(tracking || {}),
+    ipAddress: options.ipAddress,
+    userAgent: options.userAgent,
+  });
+
+  return order;
 }
 
 export async function trackOrderByNumber(orderNumber, normalizedPhone) {
@@ -195,14 +271,31 @@ export async function listOrders(query = {}) {
   if (query.status) {
     where.status = query.status;
   }
+  if (query.paymentStatus) {
+    where.paymentStatus = query.paymentStatus;
+  }
   if (query.deliveryArea) {
     where.deliveryArea = query.deliveryArea;
+  }
+  if (query.today === 'true') {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    where.createdAt = { gte: startOfToday };
+  } else if (query.dateFrom || query.dateTo) {
+    where.createdAt = {};
+    if (query.dateFrom) where.createdAt.gte = new Date(query.dateFrom);
+    if (query.dateTo) {
+      const end = new Date(query.dateTo);
+      end.setHours(23, 59, 59, 999);
+      where.createdAt.lte = end;
+    }
   }
   if (query.search) {
     where.OR = [
       { orderNumber: { contains: query.search, mode: 'insensitive' } },
       { shippingPhone: { contains: query.search } },
       { shippingName: { contains: query.search, mode: 'insensitive' } },
+      { courierTrackingCode: { contains: query.search, mode: 'insensitive' } },
     ];
   }
 
@@ -315,4 +408,113 @@ export async function cancelOrder(orderId, note, adminUserId) {
     { status: 'CANCELLED', note: note || 'Order cancelled by admin' },
     adminUserId
   );
+}
+
+export async function updateOrderPaymentStatus(orderId, paymentStatus) {
+  const existing = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!existing) throw new AppError('Order not found', 404);
+
+  return prisma.order.update({
+    where: { id: orderId },
+    data: { paymentStatus },
+  });
+}
+
+export async function dispatchOrderToCourier(orderId, { provider = 'STEADFAST', markShipped = true }, adminUserId) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      customer: { select: { id: true, name: true, phone: true } },
+      items: true,
+    },
+  });
+
+  if (!order) throw new AppError('Order not found', 404);
+  if (order.status === 'CANCELLED') {
+    throw new AppError('Cancelled orders cannot be dispatched to courier', 400);
+  }
+  if (order.courierConsignmentId) {
+    throw new AppError(`Order already dispatched (Consignment #${order.courierConsignmentId})`, 409);
+  }
+
+  const adapter = getCourierAdapter(provider);
+  const parcel = await adapter.createParcel(order);
+
+  // If PENDING and markShipped is enabled, move PENDING -> CONFIRMED -> SHIPPED cleanly
+  return prisma.$transaction(async (tx) => {
+    const historyEntries = [];
+    let nextStatus = order.status;
+
+    if (markShipped && order.status === 'PENDING') {
+      historyEntries.push({
+        fromStatus: 'PENDING',
+        toStatus: 'CONFIRMED',
+        note: 'Auto-confirmed on courier dispatch',
+        changedById: adminUserId || null,
+      });
+      historyEntries.push({
+        fromStatus: 'CONFIRMED',
+        toStatus: 'SHIPPED',
+        note: `Dispatched via ${parcel.provider} (Tracking: ${parcel.trackingCode || parcel.consignmentId})`,
+        changedById: adminUserId || null,
+      });
+      nextStatus = 'SHIPPED';
+    } else if (markShipped && order.status === 'CONFIRMED') {
+      historyEntries.push({
+        fromStatus: 'CONFIRMED',
+        toStatus: 'SHIPPED',
+        note: `Dispatched via ${parcel.provider} (Tracking: ${parcel.trackingCode || parcel.consignmentId})`,
+        changedById: adminUserId || null,
+      });
+      nextStatus = 'SHIPPED';
+    }
+
+    return tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: nextStatus,
+        courierProvider: parcel.provider,
+        courierConsignmentId: parcel.consignmentId,
+        courierTrackingCode: parcel.trackingCode,
+        courierStatus: parcel.status,
+        courierPayload: parcel.raw,
+        dispatchedAt: new Date(),
+        ...(historyEntries.length > 0 && {
+          statusHistory: { create: historyEntries },
+        }),
+      },
+      include: {
+        customer: { select: { id: true, name: true, phone: true, email: true } },
+        items: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+  });
+}
+
+export async function syncOrderCourierStatus(orderId) {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order) throw new AppError('Order not found', 404);
+  if (!order.courierConsignmentId && !order.courierTrackingCode) {
+    throw new AppError('Order has not been dispatched to a courier yet', 400);
+  }
+
+  const adapter = getCourierAdapter(order.courierProvider || 'STEADFAST');
+  const result = await adapter.getStatus({
+    consignmentId: order.courierConsignmentId,
+    trackingCode: order.courierTrackingCode,
+  });
+
+  return prisma.order.update({
+    where: { id: orderId },
+    data: {
+      courierStatus: result.status,
+      courierPayload: result.raw,
+    },
+  });
+}
+
+export async function checkCourierBalance(provider = 'STEADFAST') {
+  const adapter = getCourierAdapter(provider);
+  return adapter.checkBalance();
 }

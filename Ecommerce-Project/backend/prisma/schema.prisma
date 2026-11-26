@@ -39,6 +39,14 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum IncompleteOrderStatus {
+  NEW
+  CONTACTED
+  CONFIRMED
+  CONVERTED
+  CANCELLED
+}
+
 // ── Models ──────────────────────────────────────────────────────────────────
 
 model User {
@@ -101,6 +109,7 @@ model Product {
   isActive         Boolean  @default(true)
   isFeatured       Boolean  @default(false)
   categoryId       String?
+  landingContent   Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -228,10 +237,18 @@ model Order {
   note             String?
   shippingName     String?
   shippingPhone    String?
-  shippingDistrict String?
-  deliveryAddress  String
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  shippingDistrict     String?
+  deliveryAddress      String
+  courierProvider      String?
+  courierConsignmentId String?
+  courierTrackingCode  String?
+  courierStatus        String?
+  courierPayload       Json?
+  dispatchedAt         DateTime?
+  clientEventId        String?
+  ipAddress            String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   customer      Customer             @relation(fields: [customerId], references: [id])
   address       Address?             @relation(fields: [addressId], references: [id], onDelete: SetNull)
@@ -290,13 +307,52 @@ model StoreSettings {
   storePhone           String?
   storeEmail           String?
   storeAddress         String?
+  whatsappNumber       String?
+  announcementText     String?
   insideDhakaCharge    Decimal  @default(60) @db.Decimal(10, 2)
   outsideDhakaCharge   Decimal  @default(120) @db.Decimal(10, 2)
   freeDeliveryMinOrder Decimal? @db.Decimal(10, 2)
   currency             String   @default("BDT")
+  gtmId                String?
+  ga4MeasurementId     String?
+  fbPixelId            String?
+  telegramEnabled      Boolean  @default(false)
+  steadfastEnabled     Boolean  @default(false)
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
   @@map("store_settings")
+}
+
+model IncompleteOrder {
+  id               String                @id @default(uuid())
+  sessionId        String?
+  customerName     String?
+  phone            String?
+  email            String?
+  address          String?
+  district         String?
+  deliveryArea     DeliveryArea?
+  note             String?
+  items            Json?
+  subtotal         Decimal?              @db.Decimal(10, 2)
+  deliveryCharge   Decimal?              @db.Decimal(10, 2)
+  total            Decimal?              @db.Decimal(10, 2)
+  status           IncompleteOrderStatus @default(NEW)
+  callAttempts     Int                   @default(0)
+  callNotes        String?
+  lastCalledAt     DateTime?
+  convertedOrderId String?
+  source           String?               @default("checkout_form")
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([sessionId])
+  @@index([phone])
+  @@index([status])
+  @@index([createdAt])
+  @@map("incomplete_orders")
 }

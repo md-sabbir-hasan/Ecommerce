@@ -7,6 +7,9 @@ import categoryRouter from './category.routes.js';
 import customerRouter from './customer.routes.js';
 import orderRouter from './order.routes.js';
 import settingsRouter from './settings.routes.js';
+import dashboardRouter from './dashboard.routes.js';
+import incompleteOrderRouter from './incompleteOrder.routes.js';
+import uploadRouter from './upload.routes.js';
 
 export const apiRouter = Router();
 
@@ -17,3 +20,6 @@ apiRouter.use('/categories', categoryRouter);
 apiRouter.use('/customers', customerRouter);
 apiRouter.use('/orders', orderRouter);
 apiRouter.use('/settings', settingsRouter);
+apiRouter.use('/dashboard', dashboardRouter);
+apiRouter.use('/incomplete-orders', incompleteOrderRouter);
+apiRouter.use('/uploads', uploadRouter);

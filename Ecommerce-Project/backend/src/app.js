@@ -1,5 +1,6 @@
 // src/app.js — Express application setup
 import 'dotenv/config';
+import path from 'path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -9,12 +10,18 @@ import { apiRouter } from './routes/index.js';
 import { apiLimiter } from './middleware/rateLimiter.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFoundHandler.js';
+import { sanitizeRequest } from './utils/sanitize.js';
 import logger from './utils/logger.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ── Security middleware ──────────────────────────────────────
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  })
+);
 
 // ── CORS ────────────────────────────────────────────────────
 const allowedOrigins = [
@@ -35,9 +42,13 @@ app.use(
   })
 );
 
-// ── Body parsing ─────────────────────────────────────────────
+// ── Body parsing & Sanitization ──────────────────────────────
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(sanitizeRequest);
+
+// ── Static Uploaded Assets (local fallback) ──────────────────
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 // ── HTTP request logging ─────────────────────────────────────
 if (process.env.NODE_ENV !== 'test') {

@@ -160,6 +160,7 @@ export async function createProduct(data) {
         isActive: data.isActive ?? true,
         isFeatured: data.isFeatured ?? false,
         categoryId: data.categoryId || null,
+        landingContent: data.landingContent ?? undefined,
         images: data.images?.length
           ? {
               create: data.images.map((img, idx) => ({
@@ -245,6 +246,7 @@ export async function updateProduct(id, data) {
         ...(data.isActive !== undefined && { isActive: data.isActive }),
         ...(data.isFeatured !== undefined && { isFeatured: data.isFeatured }),
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+        ...(data.landingContent !== undefined && { landingContent: data.landingContent }),
         ...(Array.isArray(data.images) && {
           images: {
             create: data.images.map((img, idx) => ({

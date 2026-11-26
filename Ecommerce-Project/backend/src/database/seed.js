@@ -32,19 +32,33 @@ async function main() {
     update: {},
     create: {
       key: 'default',
-      storeName: 'Demo E-commerce Store',
+      storeName: 'NutrioLife Wellness',
       storePhone: '01700000000',
-      storeEmail: 'support@example.com',
-      storeAddress: 'Dhaka, Bangladesh',
+      storeEmail: 'support@nutriolife.local',
+      storeAddress: 'House 12, Road 4, Dhanmondi, Dhaka 1209, Bangladesh',
+      whatsappNumber: '01700000000',
+      announcementText: 'Cash on Delivery Nationwide • Up to 30% Off Combo Packs Today',
       insideDhakaCharge: 60,
       outsideDhakaCharge: 120,
+      freeDeliveryMinOrder: 2500,
       currency: 'BDT',
       isActive: true,
     },
   });
   logger.info(`✅ Store settings ready: Inside Dhaka ${settings.insideDhakaCharge}, Outside Dhaka ${settings.outsideDhakaCharge}`);
 
-  // 3. Demo categories
+  // 3. Categories
+  const wellness = await prisma.category.upsert({
+    where: { slug: 'health-wellness' },
+    update: {},
+    create: {
+      name: 'Health & Wellness',
+      slug: 'health-wellness',
+      description: 'Natural organic wellness supplements and daily nutrition',
+      sortOrder: 0,
+      isActive: true,
+    },
+  });
   const electronics = await prisma.category.upsert({
     where: { slug: 'electronics' },
     update: {},
@@ -69,7 +83,178 @@ async function main() {
     },
   });
 
-  // 4. Demo products (only if not already created)
+  // 4. Flagship Single-Product Landing Product (inspired by nutriolifebd.com)
+  const flagshipLandingContent = {
+    heroBadge: '100% Pure & Lab-Tested Organic Formula',
+    heroTitle: 'Daily Vitality, Gut Balance & Natural Energy — Without Harsh Chemicals',
+    heroSubtitle:
+      'Formulated with standardized botanical superfoods, black seed extract, ashwagandha, and prebiotic fiber to support immunity, digestion, and restorative sleep every day.',
+    ctaText: 'Order Now — Pay Cash on Delivery',
+    trustBadges: [
+      { title: '100% Natural', subtitle: 'Zero artificial preservatives' },
+      { title: 'Lab Verified', subtitle: 'Quality tested batch purity' },
+      { title: 'Cash on Delivery', subtitle: 'Pay after receiving parcel' },
+      { title: '24-72h Delivery', subtitle: 'All 64 districts in BD' },
+    ],
+    benefits: [
+      {
+        title: 'Sustained Natural Energy',
+        description: 'Supports cellular vitality and reduces midday fatigue without caffeine crashes.',
+        icon: 'zap',
+      },
+      {
+        title: 'Digestive & Gut Harmony',
+        description: 'Prebiotic botanicals soothe bloating and promote healthy nutrient absorption.',
+        icon: 'heart',
+      },
+      {
+        title: 'Stronger Daily Immunity',
+        description: 'Antioxidant-rich superfoods help fortify your natural seasonal defenses.',
+        icon: 'shield',
+      },
+      {
+        title: 'Calm Focus & Better Sleep',
+        description: 'Adaptogenic herbs help balance cortisol for clearer focus and restful nights.',
+        icon: 'moon',
+      },
+    ],
+    ingredients: [
+      {
+        name: 'Organic Black Seed (Kalojira)',
+        amount: '450 mg',
+        benefit: 'Rich in thymoquinone for immune resilience and metabolic balance.',
+      },
+      {
+        name: 'KSM-66 Ashwagandha Root',
+        amount: '300 mg',
+        benefit: 'Clinically studied adaptogen to reduce daily stress and boost stamina.',
+      },
+      {
+        name: 'Moringa & Spirulina Blend',
+        amount: '500 mg',
+        benefit: 'Plant-based micronutrients, iron, and chlorophyll for daily nourishment.',
+      },
+      {
+        name: 'Ginger & Turmeric Curcumin',
+        amount: '250 mg',
+        benefit: 'Supports joint comfort, healthy digestion, and natural anti-inflammatory response.',
+      },
+    ],
+    usageSteps: [
+      { step: '01', title: 'Measure 1 Scoop (5g)', detail: 'Use the included measuring scoop each morning.' },
+      { step: '02', title: 'Mix in Warm Water or Milk', detail: 'Stir well for 10 seconds until smooth.' },
+      { step: '03', title: 'Enjoy After Breakfast', detail: 'Take consistently for 30 days for best results.' },
+    ],
+    reviews: [
+      {
+        name: 'Tanvir Ahmed',
+        location: 'Dhanmondi, Dhaka',
+        rating: 5,
+        comment: 'Within two weeks my morning energy improved noticeably and bloating is completely gone. Authentic packaging and fast COD delivery.',
+        verified: true,
+      },
+      {
+        name: 'Nusrat Jahan',
+        location: 'Uttara, Dhaka',
+        rating: 5,
+        comment: 'Ordered the 2-jar combo for my parents and myself. Very gentle on the stomach and tastes pleasant with warm water.',
+        verified: true,
+      },
+      {
+        name: 'Mahmudul Hasan',
+        location: 'Chattogram',
+        rating: 5,
+        comment: 'Received in 48 hours via courier. Checked seal and batch code before paying cash on delivery. Recommended!',
+        verified: true,
+      },
+    ],
+    faqs: [
+      {
+        question: 'How long does one jar last?',
+        answer: 'Each 150g jar provides 30 daily servings (one full month supply when taken once daily).',
+      },
+      {
+        question: 'Are there any side effects or added sugar?',
+        answer: 'No. It contains zero refined sugar, zero artificial colors, and zero chemical preservatives—only food-grade botanical extracts.',
+      },
+      {
+        question: 'How do I pay and how fast is delivery?',
+        answer: 'We offer 100% Cash on Delivery across Bangladesh. Delivery takes 24–48 hours inside Dhaka and 48–72 hours outside Dhaka.',
+      },
+      {
+        question: 'Can I inspect the parcel before paying?',
+        answer: 'Yes, you can verify the sealed outer packaging and order invoice upon delivery.',
+      },
+    ],
+  };
+
+  const existingFlagship = await prisma.product.findUnique({
+    where: { slug: 'nutriolife-organic-vitality-blend' },
+  });
+
+  if (!existingFlagship) {
+    const flagship = await prisma.product.create({
+      data: {
+        name: 'NutrioLife Organic Vitality Blend',
+        slug: 'nutriolife-organic-vitality-blend',
+        sku: 'NL-VITAL-01',
+        shortDescription: '30-Day Premium Botanical Superfood Formula for Energy, Gut Health & Immunity (150g)',
+        description:
+          'NutrioLife Organic Vitality Blend combines time-tested herbal adaptogens and nutrient-dense greens in a clean daily formula crafted for modern Bangladeshi lifestyles. Carefully processed to preserve natural bio-actives without fillers.',
+        price: 1650,
+        discountPrice: 1290,
+        stock: 150,
+        isActive: true,
+        isFeatured: true,
+        categoryId: wellness.id,
+        landingContent: flagshipLandingContent,
+        images: {
+          create: [
+            {
+              url: 'https://images.unsplash.com/photo-1556228578-0d85b1a4d571?auto=format&fit=crop&w=900&q=80',
+              altText: 'NutrioLife Organic Vitality Blend Jar',
+              isPrimary: true,
+              sortOrder: 0,
+            },
+            {
+              url: 'https://images.unsplash.com/photo-1512069772995-ec65ed45afd6?auto=format&fit=crop&w=900&q=80',
+              altText: 'Natural Herbal Superfood Ingredients',
+              isPrimary: false,
+              sortOrder: 1,
+            },
+            {
+              url: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=900&q=80',
+              altText: 'Fresh Organic Greens & Botanicals',
+              isPrimary: false,
+              sortOrder: 2,
+            },
+          ],
+        },
+        variants: {
+          create: [
+            { sku: 'NL-VITAL-1PK', name: 'Package', value: '1 Jar (30 Days Supply)', stock: 60, priceDiff: 0 },
+            { sku: 'NL-VITAL-2PK', name: 'Package', value: '2 Jars Combo (Save ৳380)', stock: 50, priceDiff: 910 },
+            { sku: 'NL-VITAL-3PK', name: 'Package', value: '3 Jars Family Pack (Best Value)', stock: 40, priceDiff: 1700 },
+          ],
+        },
+      },
+      include: { variants: true },
+    });
+
+    await prisma.inventory.createMany({
+      data: [
+        { productId: flagship.id, variantId: null, quantity: 150, lowStockThreshold: 10 },
+        ...flagship.variants.map((v) => ({
+          productId: flagship.id,
+          variantId: v.id,
+          quantity: v.stock,
+          lowStockThreshold: 5,
+        })),
+      ],
+    });
+  }
+
+  // 5. Existing demo products (only if not already created)
   const existingProduct = await prisma.product.findUnique({
     where: { slug: 'demo-wireless-earbuds' },
   });

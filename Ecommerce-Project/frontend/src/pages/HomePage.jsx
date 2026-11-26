@@ -1,288 +1,1092 @@
-// src/pages/HomePage.jsx
-import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Banknote, Truck, ShieldCheck, Search, X } from 'lucide-react'
+// src/pages/HomePage.jsx — High-Converting Single Product Landing Page (inspired by nutriolifebd.com)
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  CheckCircle2,
+  ShieldCheck,
+  Truck,
+  Sparkles,
+  Zap,
+  Heart,
+  Moon,
+  Star,
+  ChevronDown,
+  Banknote,
+  Loader2,
+  Package,
+  Award,
+  PhoneCall,
+} from 'lucide-react'
 import StoreLayout from '../components/layout/StoreLayout'
 import PageMeta from '../components/common/PageMeta'
-import HeroBanner from '../components/home/HeroBanner'
-import CategoryCard from '../components/home/CategoryCard'
-import ProductGrid from '../components/product/ProductGrid'
+import LoadingSpinner from '../components/common/LoadingSpinner'
 import ErrorMessage from '../components/common/ErrorMessage'
-import { getCategories } from '../api/categoryApi'
+import ProductGallery from '../components/product/ProductGallery'
+import QuantitySelector from '../components/product/QuantitySelector'
 import { getProducts } from '../api/productApi'
+import { placeOrder } from '../api/orderApi'
+import {
+  captureIncompleteOrder,
+  getDraftSessionId,
+  resetDraftSessionId,
+} from '../api/incompleteOrderApi'
 import { useStore } from '../context/StoreContext'
 import { storeConfig } from '../config/storeConfig'
-import { formatPrice, getErrorMessage } from '../utils/formatters'
+import {
+  formatPrice,
+  getErrorMessage,
+  isValidBdPhone,
+  normalizeBdPhone,
+} from '../utils/formatters'
+import {
+  generateEventId,
+  getTrackingContext,
+  initStoreAnalytics,
+  trackInitiateCheckout,
+  trackPurchase,
+  trackViewContent,
+} from '../utils/analytics'
 
 const BENEFIT_ICONS = {
-  cod: Banknote,
-  delivery: Truck,
-  transparent: ShieldCheck,
+  zap: Zap,
+  heart: Heart,
+  shield: ShieldCheck,
+  moon: Moon,
 }
 
 export default function HomePage() {
-  const [searchParams, setSearchParams] = useSearchParams()
   const { settings } = useStore()
+  const currency = settings?.currency || 'BDT'
 
-  const search = searchParams.get('search') || ''
-  const selectedCategory = searchParams.get('category') || ''
-  const sortParam = searchParams.get('sort') || 'createdAt:desc'
-  const page = Math.max(1, Number(searchParams.get('page')) || 1)
+  const [product, setProduct] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
-  const [categories, setCategories] = useState([])
-  const [catError, setCatError] = useState(null)
+  const [selectedVariant, setSelectedVariant] = useState(null)
+  const [quantity, setQuantity] = useState(1)
+  const [openFaqIdx, setOpenFaqIdx] = useState(0)
 
-  const [products, setProducts] = useState([])
-  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 })
-  const [loadingProducts, setLoadingProducts] = useState(true)
-  const [prodError, setProdError] = useState(null)
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    district: 'Dhaka',
+    address: '',
+    deliveryArea: 'INSIDE_DHAKA',
+    note: '',
+    website: '', // honeypot field
+  })
+  const [errors, setErrors] = useState({})
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState(null)
+  const [confirmedOrder, setConfirmedOrder] = useState(null)
+  const [confirmedPhone, setConfirmedPhone] = useState('')
 
-  const [featuredProducts, setFeaturedProducts] = useState([])
-  const [localSearch, setLocalSearch] = useState(search)
+  const checkoutTrackedRef = useRef(false)
 
+  // Initialize GTM / GA4 / FB Pixel once settings load
   useEffect(() => {
-    setLocalSearch(search)
-  }, [search])
-
-  useEffect(() => {
-    getCategories()
-      .then((res) => setCategories(res.data?.data || []))
-      .catch((err) => setCatError(getErrorMessage(err, 'Failed to load categories')))
-  }, [])
-
-  useEffect(() => {
-    getProducts({ featured: 'true', limit: 4 })
-      .then((res) => setFeaturedProducts(res.data?.data?.items || []))
-      .catch(() => {
-        // Non-critical section
+    if (settings?.gtmId || settings?.ga4MeasurementId || settings?.fbPixelId) {
+      initStoreAnalytics({
+        gtmId: settings.gtmId,
+        ga4MeasurementId: settings.ga4MeasurementId,
+        fbPixelId: settings.fbPixelId,
       })
-  }, [])
+    }
+  }, [settings?.gtmId, settings?.ga4MeasurementId, settings?.fbPixelId])
 
-  const fetchProducts = useCallback(() => {
-    setLoadingProducts(true)
-    setProdError(null)
-    const [sortBy, sortOrder] = sortParam.split(':')
-    getProducts({
-      page,
-      limit: 12,
-      ...(search && { search }),
-      ...(selectedCategory && { category: selectedCategory }),
-      sortBy: sortBy || 'createdAt',
-      sortOrder: sortOrder || 'desc',
-    })
-      .then((res) => {
-        const data = res.data?.data
-        setProducts(data?.items || [])
-        setPagination(data?.pagination || { page: 1, totalPages: 1, total: 0 })
-      })
-      .catch((err) => setProdError(getErrorMessage(err, 'Failed to load products')))
-      .finally(() => setLoadingProducts(false))
-  }, [page, search, selectedCategory, sortParam])
-
+  // Load primary single product (featured first, fallback to first active product)
   useEffect(() => {
-    fetchProducts()
-  }, [fetchProducts])
+    let active = true
+    getProducts({ featured: 'true', limit: 1 })
+      .then(async (res) => {
+        let items = res.data?.data?.items || []
+        if (items.length === 0) {
+          const fallbackRes = await getProducts({ limit: 1 })
+          items = fallbackRes.data?.data?.items || []
+        }
+        if (!active) return
+        const p = items[0] || null
+        setProduct(p)
+        if (p) {
+          trackViewContent(p, currency)
+          const firstAvailable = p.variants?.find((v) => v.isActive && v.stock > 0) || p.variants?.[0]
+          if (firstAvailable) setSelectedVariant(firstAvailable)
+        }
+      })
+      .catch((err) => {
+        if (active) setError(getErrorMessage(err, 'Failed to load product details'))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [currency])
 
-  function updateParam(updates) {
-    const next = new URLSearchParams(searchParams)
-    Object.entries(updates).forEach(([k, v]) => {
-      if (!v) next.delete(k)
-      else next.set(k, String(v))
-    })
-    setSearchParams(next)
+  const pricing = useMemo(() => {
+    if (!product) return { unitPrice: 0, regularPrice: 0, subtotal: 0, deliveryCharge: 0, total: 0 }
+    const baseEffective = Number(product.effectivePrice ?? product.price ?? 0)
+    const baseRegular = Number(product.price ?? 0)
+    const diff = selectedVariant ? Number(selectedVariant.priceDiff || 0) : 0
+    const unitPrice = Math.max(0, baseEffective + diff)
+    const regularPrice = Math.max(0, baseRegular + diff)
+    const subtotal = unitPrice * quantity
+
+    const freeMin =
+      settings?.freeDeliveryMinOrder !== null && settings?.freeDeliveryMinOrder !== undefined
+        ? Number(settings.freeDeliveryMinOrder)
+        : null
+    const rawDelivery =
+      form.deliveryArea === 'INSIDE_DHAKA'
+        ? Number(settings?.insideDhakaCharge ?? 60)
+        : Number(settings?.outsideDhakaCharge ?? 120)
+    const deliveryCharge = freeMin !== null && subtotal >= freeMin ? 0 : rawDelivery
+
+    return {
+      unitPrice,
+      regularPrice,
+      subtotal,
+      deliveryCharge,
+      total: subtotal + deliveryCharge,
+    }
+  }, [product, selectedVariant, quantity, form.deliveryArea, settings])
+
+  // Debounced incomplete order capture while visitor fills checkout form
+  useEffect(() => {
+    if (!product || confirmedOrder) return
+    const hasInput =
+      form.name.trim().length >= 2 ||
+      form.phone.trim().length >= 6 ||
+      form.address.trim().length >= 5
+    if (!hasInput) return
+
+    const timer = setTimeout(() => {
+      captureIncompleteOrder({
+        sessionId: getDraftSessionId(),
+        customerName: form.name.trim() || null,
+        phone: form.phone.trim() || null,
+        address: form.address.trim() || null,
+        district: form.district.trim() || null,
+        deliveryArea: form.deliveryArea,
+        note: form.note.trim() || null,
+        website: form.website || '',
+        items: [
+          {
+            productId: product.id,
+            variantId: selectedVariant?.id || null,
+            productName: product.name,
+            variantLabel: selectedVariant ? `${selectedVariant.name}: ${selectedVariant.value}` : null,
+            quantity,
+            unitPrice: pricing.unitPrice,
+          },
+        ],
+        subtotal: pricing.subtotal,
+        deliveryCharge: pricing.deliveryCharge,
+        total: pricing.total,
+      }).catch(() => {
+        // Non-blocking background draft capture
+      })
+    }, 900)
+
+    return () => clearTimeout(timer)
+  }, [
+    product,
+    confirmedOrder,
+    form.name,
+    form.phone,
+    form.district,
+    form.address,
+    form.deliveryArea,
+    form.note,
+    form.website,
+    selectedVariant,
+    quantity,
+    pricing.unitPrice,
+    pricing.subtotal,
+    pricing.deliveryCharge,
+    pricing.total,
+  ])
+
+  function handleFormChange(e) {
+    const { name, value } = e.target
+    setForm((prev) => ({ ...prev, [name]: value }))
+    if (errors[name]) {
+      setErrors((prev) => ({ ...prev, [name]: '' }))
+    }
+    if (!checkoutTrackedRef.current && product && (name === 'name' || name === 'phone')) {
+      checkoutTrackedRef.current = true
+      trackInitiateCheckout({
+        product,
+        variant: selectedVariant,
+        quantity,
+        total: pricing.total,
+        currency,
+      })
+    }
   }
 
-  function handleCategorySelect(slug) {
-    updateParam({ category: selectedCategory === slug ? '' : slug, page: 1 })
+  function handleSelectOffer(variant) {
+    setSelectedVariant(variant)
+    setQuantity(1)
+    const el = document.getElementById('checkout-form')
+    if (el) el.scrollIntoView({ behavior: 'smooth' })
   }
 
-  function handleSearchSubmit(e) {
+  function validateForm() {
+    const nextErrors = {}
+    if (form.name.trim().length < 2) {
+      nextErrors.name = 'Please enter your full name (at least 2 characters).'
+    }
+    if (!isValidBdPhone(form.phone)) {
+      nextErrors.phone = 'Enter a valid Bangladesh mobile number (01XXXXXXXXX).'
+    }
+    if (form.district.trim().length < 2) {
+      nextErrors.district = 'Please enter your district.'
+    }
+    if (form.address.trim().length < 5) {
+      nextErrors.address = 'Please enter your full delivery address (min 5 characters).'
+    }
+    setErrors(nextErrors)
+    return Object.keys(nextErrors).length === 0
+  }
+
+  async function handleOrderSubmit(e) {
     e.preventDefault()
-    updateParam({ search: localSearch.trim(), page: 1 })
+    if (submitting || !product) return
+    if (!validateForm()) return
+
+    setSubmitting(true)
+    setSubmitError(null)
+
+    try {
+      const normalizedPhone = normalizeBdPhone(form.phone)
+      const eventId = generateEventId()
+      const tracking = getTrackingContext(eventId)
+
+      const payload = {
+        customer: {
+          name: form.name.trim(),
+          phone: normalizedPhone,
+          address: form.address.trim(),
+          district: form.district.trim(),
+        },
+        deliveryArea: form.deliveryArea,
+        paymentMethod: 'CASH_ON_DELIVERY',
+        ...(form.note.trim() && { note: form.note.trim() }),
+        website: form.website,
+        sessionId: getDraftSessionId(),
+        tracking,
+        items: [
+          {
+            productId: product.id,
+            variantId: selectedVariant?.id || null,
+            quantity,
+          },
+        ],
+      }
+
+      const res = await placeOrder(payload)
+      const order = res.data?.data
+      setConfirmedOrder(order)
+      setConfirmedPhone(normalizedPhone)
+      resetDraftSessionId()
+      trackPurchase({ order, eventId, currency })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setSubmitError(getErrorMessage(err, 'Failed to place order. Please try again.'))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  const discountedProducts = products.filter(
-    (p) => p.discountPrice !== null && Number(p.discountPrice) < Number(p.price)
-  )
+  if (loading) {
+    return (
+      <StoreLayout>
+        <LoadingSpinner label="Loading product..." fullHeight />
+      </StoreLayout>
+    )
+  }
+
+  if (error || !product) {
+    return (
+      <StoreLayout>
+        <div className="max-w-3xl mx-auto px-4 py-16">
+          <ErrorMessage message={error || 'No active product is currently published.'} />
+        </div>
+      </StoreLayout>
+    )
+  }
+
+  if (confirmedOrder) {
+    return (
+      <StoreLayout>
+        <PageMeta title="Order Confirmed" />
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+          <div className="bg-white rounded-3xl border border-emerald-200 shadow-lg p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="h-9 w-9" />
+            </div>
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
+                Order Confirmed
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">
+                Thank You, {confirmedOrder.shippingName}!
+              </h1>
+              <p className="text-sm text-slate-600 mt-1">
+                Your Cash on Delivery order has been received. Our team will verify and ship shortly.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 text-left space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Order Number</span>
+                <span className="font-bold text-slate-900">{confirmedOrder.orderNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Subtotal</span>
+                <span>{formatPrice(confirmedOrder.subtotal, currency)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Delivery Charge</span>
+                <span>{formatPrice(confirmedOrder.deliveryCharge, currency)}</span>
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-emerald-900">
+                <span>Total Payable (COD)</span>
+                <span>{formatPrice(confirmedOrder.total, currency)}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <Link
+                to={`/track-order?orderNumber=${encodeURIComponent(
+                  confirmedOrder.orderNumber
+                )}&phone=${encodeURIComponent(confirmedPhone)}`}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition-colors"
+              >
+                <Truck className="h-4 w-4" />
+                Track This Order
+              </Link>
+              <button
+                type="button"
+                onClick={() => setConfirmedOrder(null)}
+                className="px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm cursor-pointer"
+              >
+                Back to Store
+              </button>
+            </div>
+          </div>
+        </div>
+      </StoreLayout>
+    )
+  }
+
+  const lc = product.landingContent || {}
+  const benefits = Array.isArray(lc.benefits) ? lc.benefits : []
+  const ingredients = Array.isArray(lc.ingredients) ? lc.ingredients : []
+  const usageSteps = Array.isArray(lc.usageSteps) ? lc.usageSteps : []
+  const reviews = Array.isArray(lc.reviews) ? lc.reviews : []
+  const faqs = Array.isArray(lc.faqs) ? lc.faqs : []
+  const trustBadges = Array.isArray(lc.trustBadges)
+    ? lc.trustBadges
+    : [
+        { title: '100% Natural', subtitle: 'Pure herbal extracts' },
+        { title: 'Cash on Delivery', subtitle: 'Pay on parcel arrival' },
+        { title: 'Fast Shipping', subtitle: 'All 64 districts in BD' },
+        { title: 'Quality Tested', subtitle: 'Sealed batch guarantee' },
+      ]
+
+  const variants = (product.variants || []).filter((v) => v.isActive)
+  const availableStock = selectedVariant ? Number(selectedVariant.stock) : Number(product.stock)
+  const isOutOfStock = variants.length > 0
+    ? variants.every((v) => Number(v.stock) <= 0)
+    : Number(product.stock) <= 0
 
   return (
     <StoreLayout>
       <PageMeta
-        title="Home"
-        description={storeConfig.tagline}
+        title={product.name}
+        description={product.shortDescription || lc.heroSubtitle || storeConfig.tagline}
       />
 
-      <HeroBanner />
-
-      {/* Categories */}
-      {categories.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Shop by Category</h2>
-            {selectedCategory && (
-              <button
-                type="button"
-                onClick={() => updateParam({ category: '', page: 1 })}
-                className="text-sm font-medium text-primary-600 hover:underline cursor-pointer"
-              >
-                Show all
-              </button>
-            )}
-          </div>
-          {catError && <ErrorMessage message={catError} />}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-            {categories.map((cat) => (
-              <CategoryCard
-                key={cat.id}
-                category={cat}
-                isSelected={selectedCategory === cat.slug}
-                onSelect={handleCategorySelect}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Featured Products */}
-      {featuredProducts.length > 0 && !search && !selectedCategory && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14">
-          <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-5">Featured Products</h2>
-          <ProductGrid products={featuredProducts} />
-        </section>
-      )}
-
-      {/* Main Product Catalog */}
-      <section id="catalog" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">All Products</h2>
-            <p className="text-sm text-gray-500 mt-0.5">
-              {pagination.total} {pagination.total === 1 ? 'product' : 'products'} available
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <input
-                type="search"
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Search in catalog..."
-                aria-label="Search in catalog"
-                className="input-field pl-9 pr-8 w-56 sm:w-64 bg-white"
-              />
-              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => updateParam({ search: '', page: 1 })}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+      {/* 1. HERO SECTION */}
+      <section className="bg-gradient-to-b from-emerald-50/80 via-[#fafaf5] to-white border-b border-emerald-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Hero Copy */}
+            <div className="lg:col-span-6 space-y-6">
+              {lc.heroBadge && (
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold tracking-wide">
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>{lc.heroBadge}</span>
+                </div>
               )}
-            </form>
 
-            <select
-              aria-label="Sort products"
-              value={sortParam}
-              onChange={(e) => updateParam({ sort: e.target.value, page: 1 })}
-              className="input-field w-auto bg-white cursor-pointer"
-            >
-              <option value="createdAt:desc">Newest First</option>
-              <option value="price:asc">Price: Low to High</option>
-              <option value="price:desc">Price: High to Low</option>
-              <option value="name:asc">Name: A to Z</option>
-            </select>
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.12] tracking-tight">
+                {lc.heroTitle || product.name}
+              </h1>
+
+              <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
+                {lc.heroSubtitle || product.shortDescription}
+              </p>
+
+              {/* Price Highlight */}
+              <div className="flex flex-wrap items-baseline gap-3 bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm">
+                <span className="text-3xl font-extrabold text-emerald-800">
+                  {formatPrice(pricing.unitPrice, currency)}
+                </span>
+                {pricing.regularPrice > pricing.unitPrice && (
+                  <>
+                    <span className="text-lg text-slate-400 line-through">
+                      {formatPrice(pricing.regularPrice, currency)}
+                    </span>
+                    <span className="text-xs font-bold bg-rose-100 text-rose-700 px-2.5 py-1 rounded-full">
+                      Save {formatPrice(pricing.regularPrice - pricing.unitPrice, currency)} Today
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Hero CTAs */}
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href="#checkout-form"
+                  className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base shadow-lg shadow-emerald-700/20 transition-all"
+                >
+                  <Banknote className="h-5 w-5" />
+                  <span>{lc.ctaText || 'Order Now — Cash on Delivery'}</span>
+                </a>
+                {variants.length > 0 && (
+                  <a
+                    href="#offers"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white border border-slate-300 hover:border-emerald-600 text-slate-800 font-semibold text-sm transition-colors"
+                  >
+                    View Combo Offers
+                  </a>
+                )}
+              </div>
+
+              {/* Trust Badges */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                {trustBadges.map((b, i) => (
+                  <div
+                    key={i}
+                    className="rounded-xl bg-white/90 border border-slate-200 p-3 text-center"
+                  >
+                    <p className="text-xs font-bold text-emerald-900">{b.title}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{b.subtitle}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Hero Product Gallery */}
+            <div className="lg:col-span-6">
+              <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-xl border border-emerald-100">
+                <ProductGallery images={product.images} productName={product.name} />
+              </div>
+            </div>
           </div>
         </div>
-
-        <ProductGrid
-          products={products}
-          loading={loadingProducts}
-          error={prodError}
-          onRetry={fetchProducts}
-        />
-
-        {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div className="mt-10 flex items-center justify-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => updateParam({ page: page - 1 })}
-              className="btn-secondary text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Previous
-            </button>
-            <span className="text-sm text-gray-600 px-3">
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <button
-              type="button"
-              disabled={page >= pagination.totalPages}
-              onClick={() => updateParam({ page: page + 1 })}
-              className="btn-secondary text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Next
-            </button>
-          </div>
-        )}
       </section>
 
-      {/* Promotional / Discounted Deals */}
-      {discountedProducts.length > 0 && !search && !selectedCategory && (
-        <section className="bg-white border-t border-gray-200 py-14">
+      {/* 2. BENEFITS SECTION */}
+      {benefits.length > 0 && (
+        <section id="benefits" className="py-16 bg-white">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-5">Special Offers</h2>
-            <ProductGrid products={discountedProducts.slice(0, 4)} />
+            <div className="text-center max-w-2xl mx-auto mb-12">
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+                Why Choose {product.name}
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+                Targeted Daily Support You Can Feel
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {benefits.map((b, i) => {
+                const Icon = BENEFIT_ICONS[b.icon] || CheckCircle2
+                return (
+                  <div
+                    key={i}
+                    className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-6 space-y-3 hover:shadow-md transition-shadow"
+                  >
+                    <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center">
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <h3 className="font-bold text-slate-900 text-base">{b.title}</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">{b.description}</p>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </section>
       )}
 
-      {/* Benefits & Delivery Info */}
-      <section className="bg-gray-100 border-t border-gray-200 py-14">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {storeConfig.benefits.map((b) => {
-              const Icon = BENEFIT_ICONS[b.id] || ShieldCheck
-              return (
-                <div key={b.id} className="card flex items-start gap-4">
-                  <div className="w-11 h-11 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-gray-900 mb-1">{b.title}</h3>
-                    <p className="text-sm text-gray-600">{b.description}</p>
-                  </div>
-                </div>
-              )
-            })}
+      {/* 3. PRODUCT DETAILS & HOW TO USE */}
+      <section className="py-16 bg-[#fafaf5] border-y border-emerald-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 space-y-4">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              Product Details
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">{product.name}</h2>
+            <p className="text-slate-600 leading-relaxed whitespace-pre-line">
+              {product.description || product.shortDescription}
+            </p>
+            <div className="flex flex-wrap gap-4 pt-2 text-sm font-medium text-emerald-900">
+              <span className="inline-flex items-center gap-1.5">
+                <Award className="h-4 w-4 text-emerald-700" />
+                Authentic Sealed Pack
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="h-4 w-4 text-emerald-700" />
+                Nationwide Delivery
+              </span>
+            </div>
           </div>
 
-          {settings?.insideDhakaCharge !== null && (
-            <div className="mt-6 card bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="font-semibold text-gray-900">Delivery Charges</h3>
-                <p className="text-sm text-gray-600">
-                  Inside Dhaka: {formatPrice(settings.insideDhakaCharge, settings.currency)} •
-                  Outside Dhaka: {formatPrice(settings.outsideDhakaCharge, settings.currency)}
-                  {settings.freeDeliveryMinOrder !== null &&
-                    ` • Free delivery on orders above ${formatPrice(
-                      settings.freeDeliveryMinOrder,
-                      settings.currency
-                    )}`}
-                </p>
+          {usageSteps.length > 0 && (
+            <div className="lg:col-span-5 bg-white rounded-3xl border border-emerald-200 p-6 sm:p-8 space-y-5 shadow-sm">
+              <h3 className="text-lg font-extrabold text-slate-900">How to Use Daily</h3>
+              <div className="space-y-4">
+                {usageSteps.map((u, i) => (
+                  <div key={i} className="flex items-start gap-4">
+                    <span className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-xs flex items-center justify-center shrink-0">
+                      {u.step || `0${i + 1}`}
+                    </span>
+                    <div>
+                      <p className="font-bold text-slate-900 text-sm">{u.title}</p>
+                      <p className="text-xs text-slate-600 mt-0.5">{u.detail}</p>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-full shrink-0">
-                <ShieldCheck className="h-4 w-4" />
-                Cash on Delivery
-              </span>
             </div>
           )}
         </div>
       </section>
+
+      {/* 4. INGREDIENTS SPOTLIGHT */}
+      {ingredients.length > 0 && (
+        <section id="ingredients" className="py-16 bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center max-w-2xl mx-auto mb-12">
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+                Clean Botanical Formula
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+                Key Natural Ingredients
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {ingredients.map((ing, i) => (
+                <div
+                  key={i}
+                  className="rounded-2xl border border-slate-200 p-6 flex items-start justify-between gap-4 hover:border-emerald-300 transition-colors"
+                >
+                  <div className="space-y-1.5">
+                    <h3 className="font-bold text-slate-900 text-base">{ing.name}</h3>
+                    <p className="text-sm text-slate-600">{ing.benefit}</p>
+                  </div>
+                  {ing.amount && (
+                    <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold shrink-0">
+                      {ing.amount}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 5. PACKAGE OFFERS */}
+      {variants.length > 0 && (
+        <section id="offers" className="py-16 bg-emerald-950 text-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center max-w-2xl mx-auto mb-10">
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-300">
+                Limited Time Combo Offers
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold mt-2">
+                Choose Your Package &amp; Save More
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {variants.map((v, idx) => {
+                const offerPrice = Math.max(
+                  0,
+                  Number(product.effectivePrice ?? product.price) + Number(v.priceDiff || 0)
+                )
+                const isSelected = selectedVariant?.id === v.id
+                const soldOut = Number(v.stock) <= 0
+                return (
+                  <div
+                    key={v.id}
+                    className={`rounded-2xl p-6 border-2 flex flex-col justify-between transition-all ${
+                      isSelected
+                        ? 'bg-white text-slate-900 border-emerald-400 shadow-2xl scale-[1.01]'
+                        : 'bg-emerald-900/60 text-white border-emerald-800 hover:border-emerald-500'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`text-xs font-bold uppercase px-2.5 py-1 rounded-full ${
+                            idx === 1
+                              ? 'bg-amber-400 text-slate-950'
+                              : isSelected
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-emerald-800 text-emerald-100'
+                          }`}
+                        >
+                          {idx === 1 ? 'Most Popular' : v.name}
+                        </span>
+                        <span className="text-xs opacity-75">
+                          {soldOut ? 'Out of stock' : `${v.stock} available`}
+                        </span>
+                      </div>
+                      <h3 className="text-xl font-extrabold">{v.value}</h3>
+                      <div className="text-3xl font-extrabold text-emerald-500">
+                        {formatPrice(offerPrice, currency)}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={soldOut}
+                      onClick={() => handleSelectOffer(v)}
+                      className={`mt-6 w-full py-3 rounded-xl font-bold text-sm cursor-pointer transition-colors disabled:opacity-40 ${
+                        isSelected
+                          ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                      }`}
+                    >
+                      {soldOut ? 'Out of Stock' : isSelected ? 'Selected — Order Below' : 'Select This Offer'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 6. REVIEWS */}
+      {reviews.length > 0 && (
+        <section id="reviews" className="py-16 bg-[#fafaf5]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center max-w-2xl mx-auto mb-12">
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+                Customer Feedback
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+                Trusted by Customers Across Bangladesh
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {reviews.map((rev, i) => (
+                <div
+                  key={i}
+                  className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm"
+                >
+                  <div className="flex gap-1 text-amber-400">
+                    {Array.from({ length: rev.rating || 5 }).map((_, s) => (
+                      <Star key={s} className="h-4 w-4 fill-current" />
+                    ))}
+                  </div>
+                  <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{rev.comment}&rdquo;</p>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-slate-900">{rev.name}</p>
+                      <p className="text-slate-500">{rev.location}</p>
+                    </div>
+                    {rev.verified !== false && (
+                      <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full">
+                        Verified Buyer
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 7. FAQ ACCORDION */}
+      {faqs.length > 0 && (
+        <section id="faq" className="py-16 bg-white border-t border-slate-100">
+          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="text-center mb-10">
+              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+                Common Questions
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+                Frequently Asked Questions
+              </h2>
+            </div>
+
+            <div className="space-y-3">
+              {faqs.map((faq, idx) => {
+                const isOpen = openFaqIdx === idx
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/50"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
+                      className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 font-bold text-slate-900 text-sm sm:text-base cursor-pointer"
+                    >
+                      <span>{faq.question}</span>
+                      <ChevronDown
+                        className={`h-5 w-5 text-slate-500 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">
+                        {faq.answer}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 8. EMBEDDED CHECKOUT FORM */}
+      <section id="checkout-form" className="py-16 bg-gradient-to-b from-emerald-50 to-white border-t border-emerald-200">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto mb-10">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              Quick Cash on Delivery Order
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              Complete Your Order in 30 Seconds
+            </h2>
+            <p className="text-sm text-slate-600 mt-1">
+              No advance payment required. Pay cash when the parcel reaches your doorstep.
+            </p>
+          </div>
+
+          {submitError && (
+            <div className="mb-6">
+              <ErrorMessage message={submitError} />
+            </div>
+          )}
+
+          <form
+            onSubmit={handleOrderSubmit}
+            noValidate
+            className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+          >
+            {/* Honeypot anti-bot field (hidden from real users) */}
+            <div className="hidden" aria-hidden="true">
+              <label htmlFor="website-field">Website</label>
+              <input
+                id="website-field"
+                name="website"
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                value={form.website}
+                onChange={handleFormChange}
+              />
+            </div>
+
+            {/* Left 7 cols: Package + Customer Details */}
+            <div className="lg:col-span-7 bg-white rounded-3xl border border-emerald-200 shadow-sm p-6 sm:p-8 space-y-6">
+              {variants.length > 0 && (
+                <div className="space-y-3">
+                  <label className="block text-sm font-bold text-slate-900">
+                    1. Select Your Package
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {variants.map((v) => {
+                      const offerPrice = Math.max(
+                        0,
+                        Number(product.effectivePrice ?? product.price) + Number(v.priceDiff || 0)
+                      )
+                      const selected = selectedVariant?.id === v.id
+                      const soldOut = Number(v.stock) <= 0
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          disabled={soldOut}
+                          onClick={() => {
+                            setSelectedVariant(v)
+                            setQuantity(1)
+                          }}
+                          className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer disabled:opacity-40 ${
+                            selected
+                              ? 'border-emerald-700 bg-emerald-50 text-emerald-950'
+                              : 'border-slate-200 hover:border-emerald-300'
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{v.value}</div>
+                          <div className="text-sm font-extrabold text-emerald-700 mt-1">
+                            {formatPrice(offerPrice, currency)}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-y border-slate-100 py-3">
+                <span className="text-sm font-bold text-slate-900">Quantity</span>
+                <QuantitySelector
+                  quantity={quantity}
+                  maxStock={Math.max(1, availableStock)}
+                  onChange={setQuantity}
+                  disabled={isOutOfStock}
+                />
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="text-sm font-bold text-slate-900">2. Delivery Information</h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="landing-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Full Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="landing-name"
+                      name="name"
+                      type="text"
+                      required
+                      value={form.name}
+                      onChange={handleFormChange}
+                      placeholder="Your full name"
+                      className="input-field"
+                    />
+                    {errors.name && <p className="text-xs text-rose-600 mt-1">{errors.name}</p>}
+                  </div>
+
+                  <div>
+                    <label htmlFor="landing-phone" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Mobile Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="landing-phone"
+                      name="phone"
+                      type="tel"
+                      required
+                      value={form.phone}
+                      onChange={handleFormChange}
+                      placeholder="01XXXXXXXXX"
+                      className="input-field"
+                    />
+                    {errors.phone && <p className="text-xs text-rose-600 mt-1">{errors.phone}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="landing-district" className="block text-xs font-semibold text-slate-700 mb-1">
+                      District <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      id="landing-district"
+                      name="district"
+                      type="text"
+                      list="landing-bd-districts"
+                      required
+                      value={form.district}
+                      onChange={handleFormChange}
+                      className="input-field"
+                    />
+                    <datalist id="landing-bd-districts">
+                      {storeConfig.bdDistricts.map((d) => (
+                        <option key={d} value={d} />
+                      ))}
+                    </datalist>
+                    {errors.district && <p className="text-xs text-rose-600 mt-1">{errors.district}</p>}
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-700 mb-1">
+                      Delivery Area <span className="text-rose-500">*</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { value: 'INSIDE_DHAKA', label: 'Inside Dhaka', charge: settings?.insideDhakaCharge ?? 60 },
+                        { value: 'OUTSIDE_DHAKA', label: 'Outside Dhaka', charge: settings?.outsideDhakaCharge ?? 120 },
+                      ].map((opt) => (
+                        <label
+                          key={opt.value}
+                          className={`border rounded-lg px-3 py-2 text-xs cursor-pointer flex flex-col ${
+                            form.deliveryArea === opt.value
+                              ? 'border-emerald-700 bg-emerald-50 text-emerald-900 font-bold'
+                              : 'border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="deliveryArea"
+                            value={opt.value}
+                            checked={form.deliveryArea === opt.value}
+                            onChange={handleFormChange}
+                            className="sr-only"
+                          />
+                          <span>{opt.label}</span>
+                          <span className="text-[11px] opacity-80">{formatPrice(opt.charge, currency)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="landing-address" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Full Delivery Address <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    id="landing-address"
+                    name="address"
+                    rows={2}
+                    required
+                    value={form.address}
+                    onChange={handleFormChange}
+                    placeholder="House no, road, area/thana..."
+                    className="input-field"
+                  />
+                  {errors.address && <p className="text-xs text-rose-600 mt-1">{errors.address}</p>}
+                </div>
+
+                <div>
+                  <label htmlFor="landing-note" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Order Note (Optional)
+                  </label>
+                  <input
+                    id="landing-note"
+                    name="note"
+                    type="text"
+                    value={form.note}
+                    onChange={handleFormChange}
+                    placeholder="Preferred delivery time or instruction..."
+                    className="input-field"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right 5 cols: Order Summary + Confirm Button */}
+            <div className="lg:col-span-5 bg-white rounded-3xl border border-emerald-200 shadow-sm p-6 sm:p-8 space-y-5 lg:sticky lg:top-24">
+              <h3 className="text-lg font-extrabold text-slate-900">Your Order Summary</h3>
+
+              <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+                <div className="w-16 h-16 rounded-xl bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                  {product.images?.[0]?.url ? (
+                    <img
+                      src={product.images.find((i) => i.isPrimary)?.url || product.images[0].url}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package className="h-6 w-6 text-slate-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-slate-900 text-sm truncate">{product.name}</p>
+                  {selectedVariant && (
+                    <p className="text-xs text-slate-500">{selectedVariant.value}</p>
+                  )}
+                  <p className="text-xs text-slate-500">Qty: {quantity}</p>
+                </div>
+                <div className="font-bold text-slate-900 text-sm">
+                  {formatPrice(pricing.subtotal, currency)}
+                </div>
+              </div>
+
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span>{formatPrice(pricing.subtotal, currency)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Delivery Charge</span>
+                  <span>
+                    {pricing.deliveryCharge === 0 ? (
+                      <span className="text-emerald-700 font-bold">FREE</span>
+                    ) : (
+                      formatPrice(pricing.deliveryCharge, currency)
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between text-lg font-extrabold text-emerald-900 border-t border-slate-200 pt-3">
+                  <span>Total Payable (COD)</span>
+                  <span>{formatPrice(pricing.total, currency)}</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 flex items-center gap-2.5">
+                <Banknote className="h-5 w-5 text-emerald-700 shrink-0" />
+                <span>Pay 100% Cash on Delivery after receiving your parcel.</span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || isOutOfStock}
+                className="w-full py-4 px-6 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-base shadow-lg shadow-emerald-700/20 flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer transition-colors"
+              >
+                {submitting && <Loader2 className="h-5 w-5 animate-spin" />}
+                <span>
+                  {isOutOfStock
+                    ? 'Currently Out of Stock'
+                    : submitting
+                    ? 'Confirming Order...'
+                    : `Confirm Order — ${formatPrice(pricing.total, currency)}`}
+                </span>
+              </button>
+
+              {settings?.storePhone && (
+                <div className="text-center text-xs text-slate-500 pt-1">
+                  Need help ordering? Call{' '}
+                  <a
+                    href={`tel:${settings.storePhone}`}
+                    className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                  >
+                    <PhoneCall className="h-3 w-3" />
+                    {settings.storePhone}
+                  </a>
+                </div>
+              )}
+            </div>
+          </form>
+        </div>
+      </section>
+
+      {/* Sticky Mobile Bottom CTA */}
+      <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-emerald-200 px-4 py-2.5 flex items-center justify-between gap-3 md:hidden shadow-lg">
+        <div>
+          <p className="text-[11px] text-slate-500">Cash on Delivery</p>
+          <p className="text-base font-extrabold text-emerald-800">
+            {formatPrice(pricing.total, currency)}
+          </p>
+        </div>
+        <a
+          href="#checkout-form"
+          className="px-5 py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm"
+        >
+          Order Now
+        </a>
+      </div>
     </StoreLayout>
   )
 }

@@ -3,6 +3,10 @@ import { ApiResponse } from '../utils/ApiResponse.js';
 import { validate } from '../utils/validate.js';
 import { updateSettingsSchema } from '../validators/settings.validator.js';
 import * as settingsService from '../services/settings.service.js';
+import { isCloudinaryConfigured } from '../services/upload.service.js';
+import { isTelegramConfigured } from '../services/telegram.service.js';
+import { getAnalyticsIntegrationStatus } from '../services/analytics.service.js';
+import { getCourierAdapter } from '../services/courier/CourierFactory.js';
 
 export async function getPublicSettings(req, res, next) {
   try {
@@ -14,12 +18,36 @@ export async function getPublicSettings(req, res, next) {
         storePhone: s.storePhone,
         storeEmail: s.storeEmail,
         storeAddress: s.storeAddress,
+        whatsappNumber: s.whatsappNumber,
+        announcementText: s.announcementText,
         insideDhakaCharge: Number(s.insideDhakaCharge),
         outsideDhakaCharge: Number(s.outsideDhakaCharge),
         freeDeliveryMinOrder: s.freeDeliveryMinOrder !== null ? Number(s.freeDeliveryMinOrder) : null,
         currency: s.currency,
+        gtmId: s.gtmId || null,
+        ga4MeasurementId: s.ga4MeasurementId || null,
+        fbPixelId: s.fbPixelId || null,
       },
       'Public store settings retrieved'
+    );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getIntegrationsStatus(req, res, next) {
+  try {
+    const steadfast = getCourierAdapter('STEADFAST');
+    const analytics = getAnalyticsIntegrationStatus();
+    return ApiResponse.success(
+      res,
+      {
+        cloudinaryConfigured: isCloudinaryConfigured(),
+        telegramConfigured: isTelegramConfigured(),
+        steadfastConfigured: steadfast.isConfigured(),
+        ...analytics,
+      },
+      'Integration status retrieved'
     );
   } catch (error) {
     next(error);

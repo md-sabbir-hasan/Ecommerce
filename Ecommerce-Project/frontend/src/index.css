@@ -73,3 +73,27 @@ body {
   border: 1px solid #f3f4f6;
   padding: 1.5rem;
 }
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media print {
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-container {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+}

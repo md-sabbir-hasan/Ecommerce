@@ -2,7 +2,13 @@
 import { z } from 'zod';
 
 const imageInputSchema = z.object({
-  url: z.string().url('Image URL must be a valid URL'),
+  url: z
+    .string()
+    .trim()
+    .refine(
+      (val) => /^https?:\/\/.+/.test(val) || val.startsWith('/uploads/'),
+      'Image URL must be a valid URL or uploaded asset path'
+    ),
   altText: z.string().max(255).optional().nullable(),
   isPrimary: z.boolean().optional().default(false),
   sortOrder: z.number().int().min(0).optional().default(0),
@@ -30,6 +36,7 @@ export const createProductSchema = z.object({
   isActive: z.boolean().optional().default(true),
   isFeatured: z.boolean().optional().default(false),
   categoryId: z.string().uuid('Invalid category ID').optional().nullable(),
+  landingContent: z.record(z.string(), z.any()).optional().nullable(),
   images: z.array(imageInputSchema).optional().default([]),
   variants: z.array(variantInputSchema).optional().default([]),
 });
