@@ -47,7 +47,8 @@ export const getAdminCustomerById = (id) => api.get(`/customers/${id}`)
 export const updateCustomer = (id, payload) => api.put(`/customers/${id}`, payload)
 
 // Incomplete Orders
-export const getIncompleteOrders = (params = {}) => api.get('/incomplete-orders', { params })
+export const getIncompleteOrders = (params = {}, config = {}) =>
+  api.get('/incomplete-orders', { params, ...config })
 export const getIncompleteOrderById = (id) => api.get(`/incomplete-orders/${id}`)
 export const updateIncompleteOrder = (id, payload) =>
   api.patch(`/incomplete-orders/${id}`, payload)

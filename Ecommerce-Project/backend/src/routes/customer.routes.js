@@ -7,6 +7,7 @@ import {
   updateCustomer,
 } from '../controllers/customer.controller.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { adminReadLimiter } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
@@ -14,8 +15,8 @@ const router = Router();
 router.use(authenticate, authorize('ADMIN', 'STAFF'));
 
 router.post('/', createCustomer);
-router.get('/', listCustomers);
-router.get('/:id', getCustomerById);
+router.get('/', adminReadLimiter, listCustomers);
+router.get('/:id', adminReadLimiter, getCustomerById);
 router.put('/:id', updateCustomer);
 
 export default router;

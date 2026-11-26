@@ -36,7 +36,15 @@ export function isValidBdPhone(rawPhone) {
 }
 
 export function getErrorMessage(error, fallback = 'Something went wrong. Please try again.') {
+  const status = error?.response?.status
   const data = error?.response?.data
+  if (status === 429) {
+    const retryAfter = error?.response?.headers?.['retry-after']
+    const baseMsg = data?.message || 'Too many requests.'
+    return retryAfter
+      ? `${baseMsg} Please wait ${retryAfter} seconds and try again.`
+      : `${baseMsg} Please wait a moment before trying again.`
+  }
   if (data?.errors && Array.isArray(data.errors) && data.errors.length > 0) {
     return data.errors.map((e) => e.message).join('. ')
   }

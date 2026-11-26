@@ -1,5 +1,5 @@
 // src/pages/admin/AdminIncompleteOrdersPage.jsx — Abandoned Checkouts & Call Tracking
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   PhoneCall,
@@ -32,6 +32,7 @@ export default function AdminIncompleteOrdersPage() {
   const currency = settings?.currency || 'BDT'
 
   const [status, setStatus] = useState('')
+  const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
 
@@ -54,26 +55,71 @@ export default function AdminIncompleteOrdersPage() {
   const [saving, setSaving] = useState(false)
   const [modalError, setModalError] = useState(null)
 
+  const abortControllerRef = useRef(null)
+
+  // Debounce search input to avoid firing an API call on every keystroke
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = searchInput.trim()
+      if (trimmed !== search) {
+        setPage(1)
+        setSearch(trimmed)
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [searchInput, search])
+
   const fetchRecords = useCallback(() => {
+    // Cancel any previous in-flight request (e.g. StrictMode double-mount or rapid filter change)
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+    }
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
     setLoading(true)
     setError(null)
-    getIncompleteOrders({
-      page,
-      limit: 15,
-      ...(status && { status }),
-      ...(search.trim() && { search: search.trim() }),
-    })
+
+    getIncompleteOrders(
+      {
+        page,
+        limit: 15,
+        ...(status && { status }),
+        ...(search && { search }),
+      },
+      { signal: controller.signal }
+    )
       .then((res) => {
+        if (controller.signal.aborted) return
         const data = res.data?.data
         setRecords(data?.items || [])
         setPagination(data?.pagination || { page: 1, totalPages: 1, total: 0 })
       })
-      .catch((err) => setError(getErrorMessage(err, 'Failed to load incomplete orders')))
-      .finally(() => setLoading(false))
+      .catch((err) => {
+        if (
+          controller.signal.aborted ||
+          err?.code === 'ERR_CANCELED' ||
+          err?.name === 'CanceledError' ||
+          err?.name === 'AbortError'
+        ) {
+          return
+        }
+        setError(getErrorMessage(err, 'Failed to load incomplete orders'))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
+      })
   }, [page, status, search])
 
   useEffect(() => {
     fetchRecords()
+    return () => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+      }
+    }
   }, [fetchRecords])
 
   function openCallModal(rec) {
@@ -196,11 +242,8 @@ export default function AdminIncompleteOrdersPage() {
           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setPage(1)
-            }}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by customer name, phone, or district..."
             className="input-field pl-9"
           />

@@ -10,11 +10,12 @@ import {
   deleteProduct,
 } from '../controllers/product.controller.js';
 import { authenticate, authorize } from '../middleware/auth.js';
+import { adminReadLimiter } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
 // Admin listing (must be before /:slug)
-router.get('/admin', authenticate, authorize('ADMIN', 'STAFF'), listAdminProducts);
+router.get('/admin', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, listAdminProducts);
 
 // Public
 router.get('/', listProducts);
