@@ -10,6 +10,10 @@ import settingsRouter from './settings.routes.js';
 import dashboardRouter from './dashboard.routes.js';
 import incompleteOrderRouter from './incompleteOrder.routes.js';
 import uploadRouter from './upload.routes.js';
+import {
+  landingPagePublicRouter,
+  landingPageAdminRouter,
+} from './landingPage.routes.js';
 
 export const apiRouter = Router();
 
@@ -23,3 +27,5 @@ apiRouter.use('/settings', settingsRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/incomplete-orders', incompleteOrderRouter);
 apiRouter.use('/uploads', uploadRouter);
+apiRouter.use('/landing-page', landingPagePublicRouter);
+apiRouter.use('/admin/landing-page', landingPageAdminRouter);

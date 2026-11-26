@@ -14,6 +14,7 @@ import {
   X,
   ShieldCheck,
   ChevronRight,
+  LayoutTemplate,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useStore } from '../../context/StoreContext'
@@ -22,7 +23,8 @@ const NAV_ITEMS = [
   { to: '/admin/dashboard',         label: 'Dashboard',         icon: LayoutDashboard, end: true  },
   { to: '/admin/orders',            label: 'Orders',            icon: ShoppingBag                 },
   { to: '/admin/incomplete-orders', label: 'Incomplete Orders', icon: PhoneCall                   },
-  { to: '/admin/products',          label: 'Products & Landing',icon: Package                     },
+  { to: '/admin/products',          label: 'Products & Offers', icon: Package                     },
+  { to: '/admin/landing-page',      label: 'Landing Page',      icon: LayoutTemplate              },
   { to: '/admin/customers',         label: 'Customers',         icon: Users                       },
   { to: '/admin/settings',          label: 'Store Settings',    icon: Settings                    },
 ]

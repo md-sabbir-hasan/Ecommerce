@@ -23,7 +23,7 @@ import LoadingSpinner from '../components/common/LoadingSpinner'
 import ErrorMessage from '../components/common/ErrorMessage'
 import ProductGallery from '../components/product/ProductGallery'
 import QuantitySelector from '../components/product/QuantitySelector'
-import { getProducts } from '../api/productApi'
+import { getPublicLandingPage } from '../api/landingPageApi'
 import { placeOrder } from '../api/orderApi'
 import {
   captureIncompleteOrder,
@@ -58,6 +58,7 @@ export default function HomePage() {
   const { settings } = useStore()
   const currency = settings?.currency || 'BDT'
 
+  const [landingPage, setLandingPage] = useState(null)
   const [product, setProduct] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -94,18 +95,15 @@ export default function HomePage() {
     }
   }, [settings?.gtmId, settings?.ga4MeasurementId, settings?.fbPixelId])
 
-  // Load primary single product (featured first, fallback to first active product)
-  useEffect(() => {
-    let active = true
-    getProducts({ featured: 'true', limit: 1 })
-      .then(async (res) => {
-        let items = res.data?.data?.items || []
-        if (items.length === 0) {
-          const fallbackRes = await getProducts({ limit: 1 })
-          items = fallbackRes.data?.data?.items || []
-        }
-        if (!active) return
-        const p = items[0] || null
+  // Load dynamic landing page content + linked product
+  const loadLandingPage = () => {
+    setLoading(true)
+    setError(null)
+    getPublicLandingPage()
+      .then((res) => {
+        const data = res.data?.data || null
+        const p = data?.product || null
+        setLandingPage(data)
         setProduct(p)
         if (p) {
           trackViewContent(p, currency)
@@ -114,14 +112,16 @@ export default function HomePage() {
         }
       })
       .catch((err) => {
-        if (active) setError(getErrorMessage(err, 'Failed to load product details'))
+        setError(getErrorMessage(err, 'Failed to load landing page content'))
       })
       .finally(() => {
-        if (active) setLoading(false)
+        setLoading(false)
       })
-    return () => {
-      active = false
-    }
+  }
+
+  useEffect(() => {
+    loadLandingPage()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency])
 
   const pricing = useMemo(() => {
@@ -308,11 +308,14 @@ export default function HomePage() {
     )
   }
 
-  if (error || !product) {
+  if (error || !product || !landingPage) {
     return (
-      <StoreLayout>
+      <StoreLayout footerConfig={landingPage?.footerSection}>
         <div className="max-w-3xl mx-auto px-4 py-16">
-          <ErrorMessage message={error || 'No active product is currently published.'} />
+          <ErrorMessage
+            message={error || 'No active landing page product is currently published.'}
+            onRetry={loadLandingPage}
+          />
         </div>
       </StoreLayout>
     )
@@ -383,11 +386,25 @@ export default function HomePage() {
   }
 
   const lc = product.landingContent || {}
-  const benefits = Array.isArray(lc.benefits) ? lc.benefits : []
+  const hero = landingPage.heroSection || {}
+  const productSec = landingPage.productSection || {}
+  const benefitsSec = landingPage.benefits || {}
+  const featuresSec = landingPage.features || {}
+  const offerSec = landingPage.offerSection || {}
+  const reviewsSec = landingPage.reviewsSection || {}
+  const faqSec = landingPage.faqSection || {}
+
+  const benefits = Array.isArray(benefitsSec.items) ? benefitsSec.items : []
+  const features = Array.isArray(featuresSec.items) ? featuresSec.items : []
   const ingredients = Array.isArray(lc.ingredients) ? lc.ingredients : []
   const usageSteps = Array.isArray(lc.usageSteps) ? lc.usageSteps : []
-  const reviews = Array.isArray(lc.reviews) ? lc.reviews : []
-  const faqs = Array.isArray(lc.faqs) ? lc.faqs : []
+  const reviews = (Array.isArray(reviewsSec.items) ? reviewsSec.items : []).filter(
+    (r) => r.visible !== false
+  )
+  const faqs = Array.isArray(faqSec.items) ? faqSec.items : []
+  const sectionOrder = Array.isArray(landingPage.sectionOrder)
+    ? landingPage.sectionOrder
+    : ['hero', 'benefits', 'features', 'product', 'offer', 'reviews', 'faq']
   const trustBadges = Array.isArray(lc.trustBadges)
     ? lc.trustBadges
     : [
@@ -403,33 +420,40 @@ export default function HomePage() {
     ? variants.every((v) => Number(v.stock) <= 0)
     : Number(product.stock) <= 0
 
-  return (
-    <StoreLayout>
-      <PageMeta
-        title={product.name}
-        description={product.shortDescription || lc.heroSubtitle || storeConfig.tagline}
-      />
+  const heroGalleryImages =
+    hero.bannerImage && !product.images?.some((img) => img.url === hero.bannerImage)
+      ? [{ url: hero.bannerImage, altText: hero.title || product.name, isPrimary: true }, ...(product.images || [])]
+      : product.images
 
-      {/* 1. HERO SECTION */}
-      <section className="bg-gradient-to-b from-emerald-50/80 via-[#fafaf5] to-white border-b border-emerald-100">
+  const sectionsMap = {
+    hero: hero.visible !== false && (
+      <section key="hero" className="bg-gradient-to-b from-emerald-50/80 via-[#fafaf5] to-white border-b border-emerald-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
             {/* Hero Copy */}
             <div className="lg:col-span-6 space-y-6">
-              {lc.heroBadge && (
+              {hero.badge && (
                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-100 text-emerald-900 text-xs font-bold tracking-wide">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>{lc.heroBadge}</span>
+                  <span>{hero.badge}</span>
                 </div>
               )}
 
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.12] tracking-tight">
-                {lc.heroTitle || product.name}
+                {hero.title || product.name}
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-600 leading-relaxed">
-                {lc.heroSubtitle || product.shortDescription}
-              </p>
+              {hero.subtitle && (
+                <p className="text-base sm:text-lg text-slate-700 font-medium leading-relaxed">
+                  {hero.subtitle}
+                </p>
+              )}
+
+              {hero.description && (
+                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                  {hero.description}
+                </p>
+              )}
 
               {/* Price Highlight */}
               <div className="flex flex-wrap items-baseline gap-3 bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm">
@@ -455,7 +479,7 @@ export default function HomePage() {
                   className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base shadow-lg shadow-emerald-700/20 transition-all"
                 >
                   <Banknote className="h-5 w-5" />
-                  <span>{lc.ctaText || 'Order Now — Cash on Delivery'}</span>
+                  <span>{hero.ctaText || 'Order Now — Cash on Delivery'}</span>
                 </a>
                 {variants.length > 0 && (
                   <a
@@ -481,86 +505,178 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Hero Product Gallery */}
+            {/* Hero Product / Banner Gallery */}
             <div className="lg:col-span-6">
               <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-xl border border-emerald-100">
-                <ProductGallery images={product.images} productName={product.name} />
+                <ProductGallery images={heroGalleryImages} productName={product.name} />
               </div>
             </div>
           </div>
         </div>
       </section>
+    ),
 
-      {/* 2. BENEFITS SECTION */}
-      {benefits.length > 0 && (
-        <section id="benefits" className="py-16 bg-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-12">
+    benefits: benefitsSec.visible !== false && benefits.length > 0 && (
+      <section key="benefits" id="benefits" className="py-16 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              {benefitsSec.eyebrow || `Why Choose ${product.name}`}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              {benefitsSec.title || 'Targeted Daily Support You Can Feel'}
+            </h2>
+            {benefitsSec.subtitle && (
+              <p className="text-sm text-slate-600 mt-2">{benefitsSec.subtitle}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {benefits.map((b, i) => {
+              const Icon = BENEFIT_ICONS[b.icon] || CheckCircle2
+              return (
+                <div
+                  key={b.id || i}
+                  className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-6 space-y-3 hover:shadow-md transition-shadow"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="font-bold text-slate-900 text-base">{b.title}</h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">{b.description}</p>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+    ),
+
+    features: featuresSec.visible !== false && features.length > 0 && (
+      <section key="features" id="features" className="py-16 bg-slate-50 border-t border-slate-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              {featuresSec.eyebrow || 'Why It Stands Out'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              {featuresSec.title || 'Quality & Purity Without Compromise'}
+            </h2>
+            {featuresSec.subtitle && (
+              <p className="text-sm text-slate-600 mt-2">{featuresSec.subtitle}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {features.map((feat, i) => (
+              <div
+                key={feat.id || i}
+                className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col"
+              >
+                {feat.image && (
+                  <div className="aspect-video bg-slate-100 overflow-hidden">
+                    <img
+                      src={feat.image}
+                      alt={feat.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <div className="p-6 space-y-2 flex-1">
+                  <h3 className="font-bold text-slate-900 text-lg">{feat.title}</h3>
+                  <p className="text-sm text-slate-600 leading-relaxed">{feat.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    ),
+
+    product: productSec.visible !== false && (
+      <section key="product" className="py-16 bg-[#fafaf5] border-y border-emerald-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className={usageSteps.length > 0 ? 'lg:col-span-7 space-y-4' : 'lg:col-span-12 space-y-4 max-w-3xl'}>
               <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-                Why Choose {product.name}
+                {productSec.eyebrow || 'Product Details'}
               </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
-                Targeted Daily Support You Can Feel
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+                {productSec.title || product.name}
               </h2>
+              {productSec.subtitle && (
+                <p className="text-sm font-medium text-emerald-800">{productSec.subtitle}</p>
+              )}
+              <p className="text-slate-600 leading-relaxed whitespace-pre-line">
+                {product.description || product.shortDescription}
+              </p>
+              <div className="flex flex-wrap items-baseline gap-3 pt-1">
+                <span className="text-2xl font-extrabold text-emerald-800">
+                  {formatPrice(product.effectivePrice ?? product.price, currency)}
+                </span>
+                {product.discountPrice && Number(product.discountPrice) < Number(product.price) && (
+                  <span className="text-base text-slate-400 line-through">
+                    {formatPrice(product.price, currency)}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-4 pt-2 text-sm font-medium text-emerald-900">
+                <span className="inline-flex items-center gap-1.5">
+                  <Award className="h-4 w-4 text-emerald-700" />
+                  Authentic Sealed Pack
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Truck className="h-4 w-4 text-emerald-700" />
+                  Nationwide Delivery
+                </span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {benefits.map((b, i) => {
-                const Icon = BENEFIT_ICONS[b.icon] || CheckCircle2
-                return (
+            {usageSteps.length > 0 && (
+              <div className="lg:col-span-5 bg-white rounded-3xl border border-emerald-200 p-6 sm:p-8 space-y-5 shadow-sm">
+                <h3 className="text-lg font-extrabold text-slate-900">How to Use Daily</h3>
+                <div className="space-y-4">
+                  {usageSteps.map((u, i) => (
+                    <div key={i} className="flex items-start gap-4">
+                      <span className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-xs flex items-center justify-center shrink-0">
+                        {u.step || `0${i + 1}`}
+                      </span>
+                      <div>
+                        <p className="font-bold text-slate-900 text-sm">{u.title}</p>
+                        <p className="text-xs text-slate-600 mt-0.5">{u.detail}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {ingredients.length > 0 && (
+            <div id="ingredients">
+              <div className="text-center max-w-2xl mx-auto mb-8">
+                <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+                  Clean Botanical Formula
+                </span>
+                <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
+                  Key Natural Ingredients
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {ingredients.map((ing, i) => (
                   <div
                     key={i}
-                    className="rounded-2xl border border-emerald-100 bg-emerald-50/40 p-6 space-y-3 hover:shadow-md transition-shadow"
+                    className="bg-white rounded-2xl border border-slate-200 p-6 flex items-start justify-between gap-4 hover:border-emerald-300 transition-colors"
                   >
-                    <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center">
-                      <Icon className="h-5 w-5" />
+                    <div className="space-y-1.5">
+                      <h4 className="font-bold text-slate-900 text-base">{ing.name}</h4>
+                      <p className="text-sm text-slate-600">{ing.benefit}</p>
                     </div>
-                    <h3 className="font-bold text-slate-900 text-base">{b.title}</h3>
-                    <p className="text-sm text-slate-600 leading-relaxed">{b.description}</p>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 3. PRODUCT DETAILS & HOW TO USE */}
-      <section className="py-16 bg-[#fafaf5] border-y border-emerald-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-4">
-            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-              Product Details
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900">{product.name}</h2>
-            <p className="text-slate-600 leading-relaxed whitespace-pre-line">
-              {product.description || product.shortDescription}
-            </p>
-            <div className="flex flex-wrap gap-4 pt-2 text-sm font-medium text-emerald-900">
-              <span className="inline-flex items-center gap-1.5">
-                <Award className="h-4 w-4 text-emerald-700" />
-                Authentic Sealed Pack
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Truck className="h-4 w-4 text-emerald-700" />
-                Nationwide Delivery
-              </span>
-            </div>
-          </div>
-
-          {usageSteps.length > 0 && (
-            <div className="lg:col-span-5 bg-white rounded-3xl border border-emerald-200 p-6 sm:p-8 space-y-5 shadow-sm">
-              <h3 className="text-lg font-extrabold text-slate-900">How to Use Daily</h3>
-              <div className="space-y-4">
-                {usageSteps.map((u, i) => (
-                  <div key={i} className="flex items-start gap-4">
-                    <span className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-xs flex items-center justify-center shrink-0">
-                      {u.step || `0${i + 1}`}
-                    </span>
-                    <div>
-                      <p className="font-bold text-slate-900 text-sm">{u.title}</p>
-                      <p className="text-xs text-slate-600 mt-0.5">{u.detail}</p>
-                    </div>
+                    {ing.amount && (
+                      <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold shrink-0">
+                        {ing.amount}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -568,55 +684,31 @@ export default function HomePage() {
           )}
         </div>
       </section>
+    ),
 
-      {/* 4. INGREDIENTS SPOTLIGHT */}
-      {ingredients.length > 0 && (
-        <section id="ingredients" className="py-16 bg-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-12">
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-                Clean Botanical Formula
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
-                Key Natural Ingredients
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {ingredients.map((ing, i) => (
-                <div
-                  key={i}
-                  className="rounded-2xl border border-slate-200 p-6 flex items-start justify-between gap-4 hover:border-emerald-300 transition-colors"
-                >
-                  <div className="space-y-1.5">
-                    <h3 className="font-bold text-slate-900 text-base">{ing.name}</h3>
-                    <p className="text-sm text-slate-600">{ing.benefit}</p>
-                  </div>
-                  {ing.amount && (
-                    <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold shrink-0">
-                      {ing.amount}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 5. PACKAGE OFFERS */}
-      {variants.length > 0 && (
-        <section id="offers" className="py-16 bg-emerald-950 text-white">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-10">
+    offer: offerSec.visible !== false && (
+      <section key="offer" id="offers" className="py-16 bg-emerald-950 text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
+            {offerSec.badge && (
               <span className="text-xs font-bold uppercase tracking-widest text-emerald-300">
-                Limited Time Combo Offers
+                {offerSec.badge}
               </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold mt-2">
-                Choose Your Package &amp; Save More
-              </h2>
-            </div>
+            )}
+            <h2 className="text-2xl sm:text-3xl font-extrabold mt-2">
+              {offerSec.title || 'Choose Your Package & Save More'}
+            </h2>
+            {offerSec.description && (
+              <p className="text-sm text-emerald-100/80">{offerSec.description}</p>
+            )}
+            {offerSec.discountText && (
+              <div className="inline-block mt-2 px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold">
+                {offerSec.discountText}
+              </div>
+            )}
+          </div>
 
+          {variants.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {variants.map((v, idx) => {
                 const offerPrice = Math.max(
@@ -673,98 +765,122 @@ export default function HomePage() {
                 )
               })}
             </div>
-          </div>
-        </section>
-      )}
-
-      {/* 6. REVIEWS */}
-      {reviews.length > 0 && (
-        <section id="reviews" className="py-16 bg-[#fafaf5]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center max-w-2xl mx-auto mb-12">
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-                Customer Feedback
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
-                Trusted by Customers Across Bangladesh
-              </h2>
+          ) : (
+            <div className="text-center">
+              <a
+                href="#checkout-form"
+                className="inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition-colors"
+              >
+                {offerSec.ctaText || 'Order Now'}
+              </a>
             </div>
+          )}
+        </div>
+      </section>
+    ),
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {reviews.map((rev, i) => (
-                <div
-                  key={i}
-                  className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm"
-                >
-                  <div className="flex gap-1 text-amber-400">
-                    {Array.from({ length: rev.rating || 5 }).map((_, s) => (
-                      <Star key={s} className="h-4 w-4 fill-current" />
-                    ))}
-                  </div>
-                  <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{rev.comment}&rdquo;</p>
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-bold text-slate-900">{rev.name}</p>
-                      <p className="text-slate-500">{rev.location}</p>
-                    </div>
-                    {rev.verified !== false && (
-                      <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full">
-                        Verified Buyer
-                      </span>
-                    )}
-                  </div>
+    reviews: reviewsSec.visible !== false && reviews.length > 0 && (
+      <section key="reviews" id="reviews" className="py-16 bg-[#fafaf5]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              {reviewsSec.eyebrow || 'Customer Feedback'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              {reviewsSec.title || 'Trusted by Customers Across Bangladesh'}
+            </h2>
+            {reviewsSec.subtitle && (
+              <p className="text-sm text-slate-600 mt-2">{reviewsSec.subtitle}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {reviews.map((rev, i) => (
+              <div
+                key={rev.id || i}
+                className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm"
+              >
+                <div className="flex gap-1 text-amber-400">
+                  {Array.from({ length: rev.rating || 5 }).map((_, s) => (
+                    <Star key={s} className="h-4 w-4 fill-current" />
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 7. FAQ ACCORDION */}
-      {faqs.length > 0 && (
-        <section id="faq" className="py-16 bg-white border-t border-slate-100">
-          <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center mb-10">
-              <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-                Common Questions
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
-                Frequently Asked Questions
-              </h2>
-            </div>
-
-            <div className="space-y-3">
-              {faqs.map((faq, idx) => {
-                const isOpen = openFaqIdx === idx
-                return (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/50"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
-                      className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 font-bold text-slate-900 text-sm sm:text-base cursor-pointer"
-                    >
-                      <span>{faq.question}</span>
-                      <ChevronDown
-                        className={`h-5 w-5 text-slate-500 shrink-0 transition-transform ${
-                          isOpen ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">
-                        {faq.answer}
-                      </div>
-                    )}
+                <p className="text-sm text-slate-700 leading-relaxed">&ldquo;{rev.comment}&rdquo;</p>
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-bold text-slate-900">{rev.name}</p>
+                    <p className="text-slate-500">{rev.location}</p>
                   </div>
-                )
-              })}
-            </div>
+                  {rev.verified !== false && (
+                    <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full">
+                      Verified Buyer
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
-        </section>
-      )}
+        </div>
+      </section>
+    ),
+
+    faq: faqSec.visible !== false && faqs.length > 0 && (
+      <section key="faq" id="faq" className="py-16 bg-white border-t border-slate-100">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-10">
+            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
+              {faqSec.eyebrow || 'Common Questions'}
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">
+              {faqSec.title || 'Frequently Asked Questions'}
+            </h2>
+            {faqSec.subtitle && (
+              <p className="text-sm text-slate-600 mt-2">{faqSec.subtitle}</p>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            {faqs.map((faq, idx) => {
+              const isOpen = openFaqIdx === idx
+              return (
+                <div
+                  key={faq.id || idx}
+                  className="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/50"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
+                    className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 font-bold text-slate-900 text-sm sm:text-base cursor-pointer"
+                  >
+                    <span>{faq.question}</span>
+                    <ChevronDown
+                      className={`h-5 w-5 text-slate-500 shrink-0 transition-transform ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed">
+                      {faq.answer}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+    ),
+  }
+
+  return (
+    <StoreLayout footerConfig={landingPage.footerSection}>
+      <PageMeta
+        title={hero.title || product.name}
+        description={hero.subtitle || product.shortDescription || storeConfig.tagline}
+      />
+
+      {sectionOrder.map((secKey) => sectionsMap[secKey] || null)}
 
       {/* 8. EMBEDDED CHECKOUT FORM */}
       <section id="checkout-form" className="py-16 bg-gradient-to-b from-emerald-50 to-white border-t border-emerald-200">

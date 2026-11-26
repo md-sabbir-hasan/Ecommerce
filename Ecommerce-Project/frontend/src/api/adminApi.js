@@ -59,3 +59,7 @@ export const deleteIncompleteOrder = (id) => api.delete(`/incomplete-orders/${id
 export const getAdminSettings = () => api.get('/settings')
 export const updateAdminSettings = (payload) => api.put('/settings', payload)
 export const getIntegrationsStatus = () => api.get('/settings/integrations-status')
+
+// Dynamic Landing Page CMS
+export const getAdminLandingPage = () => api.get('/admin/landing-page')
+export const updateAdminLandingPage = (payload) => api.put('/admin/landing-page', payload)

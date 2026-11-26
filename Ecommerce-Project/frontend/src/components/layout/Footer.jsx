@@ -5,10 +5,20 @@ import { useStore } from '../../context/StoreContext'
 import { storeConfig } from '../../config/storeConfig'
 import { formatPrice } from '../../utils/formatters'
 
-export default function Footer() {
+export default function Footer({ footerConfig }) {
   const { settings } = useStore()
   const storeName = settings?.storeName || storeConfig.appName
   const currentYear = new Date().getFullYear()
+
+  const description =
+    footerConfig?.description ||
+    'Authentic natural wellness delivered directly across Bangladesh with hassle-free Cash on Delivery.'
+  const badgeText = footerConfig?.badgeText || '100% Cash on Delivery Available'
+  const phone = footerConfig?.phone || settings?.storePhone
+  const email = footerConfig?.email || settings?.storeEmail
+  const address = footerConfig?.address || settings?.storeAddress
+  const copyrightText =
+    footerConfig?.copyrightText || `© ${currentYear} ${storeName}. All rights reserved.`
 
   return (
     <footer className="bg-emerald-950 text-emerald-100 mt-auto">
@@ -19,13 +29,13 @@ export default function Footer() {
               <Leaf className="h-5 w-5 text-emerald-400" />
               <span className="font-bold text-lg">{storeName}</span>
             </div>
-            <p className="text-sm text-emerald-200/80 leading-relaxed">
-              Authentic natural wellness delivered directly across Bangladesh with hassle-free Cash on Delivery.
-            </p>
-            <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 bg-emerald-900/60 px-3 py-1.5 rounded-full">
-              <ShieldCheck className="h-4 w-4" />
-              100% Cash on Delivery Available
-            </div>
+            <p className="text-sm text-emerald-200/80 leading-relaxed">{description}</p>
+            {badgeText && (
+              <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 bg-emerald-900/60 px-3 py-1.5 rounded-full">
+                <ShieldCheck className="h-4 w-4" />
+                {badgeText}
+              </div>
+            )}
           </div>
 
           <div>
@@ -66,24 +76,24 @@ export default function Footer() {
               Customer Support
             </h3>
             <ul className="space-y-2 text-sm text-emerald-200/80">
-              {settings?.storePhone && (
+              {phone && (
                 <li className="flex items-center gap-2">
                   <Phone className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <a href={`tel:${settings.storePhone}`} className="hover:text-white">
-                    {settings.storePhone}
+                  <a href={`tel:${phone}`} className="hover:text-white">
+                    {phone}
                   </a>
                 </li>
               )}
-              {settings?.storeEmail && (
+              {email && (
                 <li className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span>{settings.storeEmail}</span>
+                  <span>{email}</span>
                 </li>
               )}
-              {settings?.storeAddress && (
+              {address && (
                 <li className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span>{settings.storeAddress}</span>
+                  <span>{address}</span>
                 </li>
               )}
               {settings?.insideDhakaCharge !== null && (
@@ -97,7 +107,7 @@ export default function Footer() {
         </div>
 
         <div className="border-t border-emerald-900 mt-10 pt-6 text-center text-xs text-emerald-300/60">
-          © {currentYear} {storeName}. All rights reserved.
+          {copyrightText}
         </div>
       </div>
     </footer>
