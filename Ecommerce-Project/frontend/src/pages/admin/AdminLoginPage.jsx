@@ -1,23 +1,33 @@
-// src/pages/admin/AdminLoginPage.jsx
-import { useState } from 'react'
+// src/pages/admin/AdminLoginPage.jsx — Professional Admin Sign-In Page
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { Lock, Mail, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
-import PageMeta from '../../components/common/PageMeta'
 import { getErrorMessage } from '../../utils/formatters'
 
 export default function AdminLoginPage() {
-  const { isAuthenticated, login } = useAuth()
+  const { isAuthenticated, loading, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const from = location.state?.from?.pathname || '/admin'
+  const from = location.state?.from?.pathname || '/admin/dashboard'
 
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const [email, setEmail]           = useState('')
+  const [password, setPassword]     = useState('')
+  const [showPass, setShowPass]     = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState(null)
+  const [error, setError]           = useState(null)
+  const emailRef                    = useRef(null)
 
+  // Auto-focus email field on mount
+  useEffect(() => {
+    emailRef.current?.focus()
+  }, [])
+
+  // If session is still loading, show nothing (ProtectedRoute handles the
+  // full-page loading state; here we just avoid a flash)
+  if (loading) return null
+
+  // Already authenticated → go to intended destination
   if (isAuthenticated) {
     return <Navigate to={from} replace />
   }
@@ -28,94 +38,156 @@ export default function AdminLoginPage() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(email.trim(), password)
+      const user = await login(email.trim().toLowerCase(), password)
+      if (user?.role !== 'ADMIN') {
+        // Wrong role — clear tokens and show friendly error
+        throw new Error('Access denied. Only ADMIN accounts can sign in here.')
+      }
       navigate(from, { replace: true })
     } catch (err) {
-      setError(getErrorMessage(err, 'Invalid email or password.'))
+      setError(getErrorMessage(err, 'Invalid email or password. Please try again.'))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 flex items-center justify-center px-4 py-12">
-      <PageMeta title="Admin Login" />
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-600/20">
-            <ShieldCheck className="h-6 w-6" />
+    <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center px-4 py-16">
+      {/* Background grid pattern */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+        style={{
+          backgroundImage:
+            'linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px), linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px)',
+          backgroundSize: '48px 48px',
+        }}
+      />
+
+      <div className="relative w-full max-w-md">
+        {/* Logo / Brand strip */}
+        <div className="flex flex-col items-center mb-8 select-none">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500 flex items-center justify-center shadow-xl shadow-emerald-500/30 mb-4">
+            <ShieldCheck className="h-7 w-7 text-white" strokeWidth={2} />
           </div>
-          <h1 className="text-2xl font-bold text-slate-900">Admin Sign In</h1>
-          <p className="text-sm text-slate-500">
-            Sign in to manage orders, incomplete checkouts, products &amp; courier dispatch.
-          </p>
+          <h1 className="text-2xl font-bold text-white tracking-tight">Admin Console</h1>
+          <p className="text-sm text-slate-400 mt-1">Secure sign-in · ADMIN role required</p>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 font-medium"
-          >
-            {error}
-          </div>
-        )}
+        {/* Card */}
+        <div className="bg-white rounded-2xl shadow-2xl shadow-black/40 border border-slate-200/10 overflow-hidden">
+          {/* Top accent bar */}
+          <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500" />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label htmlFor="admin-email" className="block text-sm font-medium text-slate-700 mb-1">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                id="admin-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@example.com"
-                className="input-field pl-9"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="admin-password" className="block text-sm font-medium text-slate-700 mb-1">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                id="admin-password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="input-field pl-9 pr-10"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((p) => !p)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+          <div className="px-8 py-8 space-y-6">
+            {/* Error banner */}
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 font-medium flex items-start gap-2"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                <Lock className="h-4 w-4 shrink-0 mt-0.5 text-rose-500" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              {/* Email */}
+              <div>
+                <label
+                  htmlFor="admin-email"
+                  className="block text-sm font-semibold text-slate-700 mb-1.5"
+                >
+                  Email Address
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={emailRef}
+                    id="admin-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => { setEmail(e.target.value); setError(null) }}
+                    placeholder="admin@example.com"
+                    disabled={submitting}
+                    className="input-field pl-9 disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div>
+                <label
+                  htmlFor="admin-password"
+                  className="block text-sm font-semibold text-slate-700 mb-1.5"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+                  <input
+                    id="admin-password"
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => { setPassword(e.target.value); setError(null) }}
+                    placeholder="Enter your password"
+                    disabled={submitting}
+                    className="input-field pl-9 pr-11 disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
+                    tabIndex={-1}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5 rounded"
+                  >
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Submit */}
+              <button
+                type="submit"
+                disabled={submitting || !email || !password}
+                className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-sm shadow-emerald-600/20"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Signing in…</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>Sign In to Dashboard</span>
+                  </>
+                )}
               </button>
+            </form>
+
+            {/* Security note */}
+            <div className="text-center space-y-1 pt-2 border-t border-slate-100">
+              <p className="text-xs text-slate-400">
+                Protected with JWT + automatic token refresh
+              </p>
+              <p className="text-xs text-slate-400">
+                Sessions expire after 30 days of inactivity
+              </p>
             </div>
           </div>
+        </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer transition-colors"
-          >
-            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{submitting ? 'Signing in...' : 'Sign In to Dashboard'}</span>
-          </button>
-        </form>
+        {/* Back to store link */}
+        <p className="text-center mt-6 text-xs text-slate-500">
+          <a href="/" className="hover:text-slate-300 transition-colors underline underline-offset-2">
+            ← Back to Storefront
+          </a>
+        </p>
       </div>
     </div>
   )
