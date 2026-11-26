@@ -37,7 +37,7 @@ export async function getPublicSettings(req, res, next) {
 
 export async function getIntegrationsStatus(req, res, next) {
   try {
-    const steadfast = getCourierAdapter('STEADFAST');
+    const steadfast = await getCourierAdapter('STEADFAST');
     const analytics = getAnalyticsIntegrationStatus();
     return ApiResponse.success(
       res,
@@ -57,7 +57,7 @@ export async function getIntegrationsStatus(req, res, next) {
 export async function getSettings(req, res, next) {
   try {
     const settings = await settingsService.getStoreSettings();
-    return ApiResponse.success(res, settings, 'Store settings retrieved');
+    return ApiResponse.success(res, settingsService.toAdminSettings(settings), 'Store settings retrieved');
   } catch (error) {
     next(error);
   }
@@ -67,7 +67,7 @@ export async function updateSettings(req, res, next) {
   try {
     const data = validate(updateSettingsSchema, req.body);
     const settings = await settingsService.updateStoreSettings(data);
-    return ApiResponse.success(res, settings, 'Store settings updated');
+    return ApiResponse.success(res, settingsService.toAdminSettings(settings), 'Store settings updated');
   } catch (error) {
     next(error);
   }

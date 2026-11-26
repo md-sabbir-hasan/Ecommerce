@@ -1,6 +1,6 @@
 // src/pages/admin/AdminSettingsPage.jsx — Delivery Charges, Store Info & Integrations
 import { useCallback, useEffect, useState } from 'react'
-import { Save, Loader2, CheckCircle2, AlertCircle, Truck } from 'lucide-react'
+import { Save, Loader2, CheckCircle2, AlertCircle, Truck, Eye, EyeOff } from 'lucide-react'
 import {
   getAdminSettings,
   getCourierBalance,
@@ -24,6 +24,8 @@ export default function AdminSettingsPage() {
   const [savedMsg, setSavedMsg] = useState(null)
   const [courierBalance, setCourierBalance] = useState(null)
   const [balanceError, setBalanceError] = useState(null)
+  const [savedCreds, setSavedCreds] = useState({ has: false, masked: null })
+  const [showSecret, setShowSecret] = useState(false)
 
   const loadAll = useCallback(() => {
     setLoading(true)
@@ -47,6 +49,12 @@ export default function AdminSettingsPage() {
           fbPixelId: s?.fbPixelId || '',
           telegramEnabled: Boolean(s?.telegramEnabled),
           steadfastEnabled: Boolean(s?.steadfastEnabled),
+          steadfastApiKey: '',
+          steadfastSecretKey: '',
+        })
+        setSavedCreds({
+          has: Boolean(s?.steadfastHasCredentials),
+          masked: s?.steadfastApiKeyMasked || null,
         })
         setStatus(stRes.data?.data || null)
       })
@@ -77,11 +85,41 @@ export default function AdminSettingsPage() {
         fbPixelId: form.fbPixelId.trim() || null,
         whatsappNumber: form.whatsappNumber.trim() || null,
         announcementText: form.announcementText.trim() || null,
+        // Blank = keep the saved key (never overwrite with an empty value)
+        steadfastApiKey: form.steadfastApiKey.trim() || undefined,
+        steadfastSecretKey: form.steadfastSecretKey.trim() || undefined,
       })
+      setForm((p) => ({ ...p, steadfastApiKey: '', steadfastSecretKey: '' }))
+      setShowSecret(false)
+      const [sRes, stRes] = await Promise.all([getAdminSettings(), getIntegrationsStatus()])
+      setSavedCreds({
+        has: Boolean(sRes.data?.data?.steadfastHasCredentials),
+        masked: sRes.data?.data?.steadfastApiKeyMasked || null,
+      })
+      setStatus(stRes.data?.data || null)
       if (refreshSettings) await refreshSettings()
       setSavedMsg('Store settings saved successfully.')
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to update settings'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleClearCredentials() {
+    if (!window.confirm('Remove the saved Steadfast API Key and Secret Key?')) return
+    setSaving(true)
+    setSavedMsg(null)
+    setError(null)
+    try {
+      await updateAdminSettings({ clearSteadfastCredentials: true })
+      setSavedCreds({ has: false, masked: null })
+      setCourierBalance(null)
+      const stRes = await getIntegrationsStatus()
+      setStatus(stRes.data?.data || null)
+      setSavedMsg('Steadfast credentials removed.')
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to remove credentials'))
     } finally {
       setSaving(false)
     }
@@ -103,7 +141,7 @@ export default function AdminSettingsPage() {
   const integrationRows = [
     { label: 'Cloudinary Image CDN', active: status?.cloudinaryConfigured, note: 'Falls back to local /uploads when unset' },
     { label: 'Telegram Bot Alerts', active: status?.telegramConfigured, note: 'Configured via TELEGRAM_BOT_TOKEN & CHAT_ID' },
-    { label: 'Steadfast Courier API', active: status?.steadfastConfigured, note: 'Configured via STEADFAST_API_KEY & SECRET_KEY' },
+    { label: 'Steadfast Courier API', active: status?.steadfastConfigured, note: 'Set the API Key & Secret Key in the Steadfast Courier section' },
     { label: 'Meta Conversions API (CAPI)', active: status?.metaCapiConfigured, note: 'Configured via FB_CAPI_ACCESS_TOKEN' },
     { label: 'GA4 Measurement Protocol', active: status?.ga4MeasurementProtocolConfigured, note: 'Configured via GA4_API_SECRET' },
   ]
@@ -282,6 +320,73 @@ export default function AdminSettingsPage() {
                 />
               </div>
             </div>
+          </div>
+
+          {/* Steadfast Courier credentials */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Steadfast Courier</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Get these from your Steadfast merchant panel (API settings). Keys are stored encrypted and are never shown again in full.
+              </p>
+            </div>
+
+            {savedCreds.has ? (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800 flex items-center justify-between gap-3">
+                <span>
+                  Keys saved{savedCreds.masked ? ` (API Key ${savedCreds.masked})` : ''}. Leave the fields blank to keep them.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearCredentials}
+                  className="font-semibold text-rose-600 hover:underline cursor-pointer shrink-0"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+                No keys saved yet. Courier dispatch will not work until you add them.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">API Key</label>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  value={form.steadfastApiKey}
+                  onChange={(e) => setForm((p) => ({ ...p, steadfastApiKey: e.target.value }))}
+                  placeholder={savedCreds.has ? 'Enter new key to replace' : 'Paste Steadfast API Key'}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Secret Key</label>
+                <div className="relative">
+                  <input
+                    type={showSecret ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={form.steadfastSecretKey}
+                    onChange={(e) => setForm((p) => ({ ...p, steadfastSecretKey: e.target.value }))}
+                    placeholder={savedCreds.has ? 'Enter new secret to replace' : 'Paste Steadfast Secret Key'}
+                    className="input-field pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                  >
+                    {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500">
+              After saving, use “Check Steadfast Balance” on the right to confirm the keys work.
+            </p>
           </div>
 
           <button

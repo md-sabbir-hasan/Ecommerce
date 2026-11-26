@@ -17,4 +17,8 @@ export const updateSettingsSchema = z.object({
   fbPixelId: z.string().trim().max(50).optional().nullable(),
   telegramEnabled: z.boolean().optional(),
   steadfastEnabled: z.boolean().optional(),
+  // Write-only: blank/omitted = keep the saved value
+  steadfastApiKey: z.string().trim().max(200).optional().nullable(),
+  steadfastSecretKey: z.string().trim().max(200).optional().nullable(),
+  clearSteadfastCredentials: z.boolean().optional(),
 });

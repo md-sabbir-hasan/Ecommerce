@@ -113,12 +113,12 @@ model Product {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  category       Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  images         ProductImage[]
-  variants       ProductVariant[]
-  inventories    Inventory[]
-  orderItems     OrderItem[]
-  landingPages   LandingPage[]
+  category     Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  images       ProductImage[]
+  variants     ProductVariant[]
+  inventories  Inventory[]
+  orderItems   OrderItem[]
+  landingPages LandingPage[]
 
   @@index([categoryId])
   @@index([isActive])
@@ -146,8 +146,8 @@ model ProductVariant {
   id        String   @id @default(uuid())
   productId String
   sku       String?  @unique
-  name      String   // e.g. "Size", "Color"
-  value     String   // e.g. "XL", "Red"
+  name      String // e.g. "Size", "Color"
+  value     String // e.g. "XL", "Red"
   stock     Int      @default(0)
   priceDiff Decimal  @default(0) @db.Decimal(10, 2)
   isActive  Boolean  @default(true)
@@ -223,21 +223,21 @@ model Address {
 }
 
 model Order {
-  id               String        @id @default(uuid())
-  orderNumber      String        @unique
-  customerId       String
-  addressId        String?
-  status           OrderStatus   @default(PENDING)
-  deliveryArea     DeliveryArea
-  deliveryCharge   Decimal       @db.Decimal(10, 2)
-  subtotal         Decimal       @db.Decimal(10, 2)
-  discountAmount   Decimal       @default(0) @db.Decimal(10, 2)
-  total            Decimal       @db.Decimal(10, 2)
-  paymentMethod    PaymentMethod @default(CASH_ON_DELIVERY)
-  paymentStatus    PaymentStatus @default(UNPAID)
-  note             String?
-  shippingName     String?
-  shippingPhone    String?
+  id                   String        @id @default(uuid())
+  orderNumber          String        @unique
+  customerId           String
+  addressId            String?
+  status               OrderStatus   @default(PENDING)
+  deliveryArea         DeliveryArea
+  deliveryCharge       Decimal       @db.Decimal(10, 2)
+  subtotal             Decimal       @db.Decimal(10, 2)
+  discountAmount       Decimal       @default(0) @db.Decimal(10, 2)
+  total                Decimal       @db.Decimal(10, 2)
+  paymentMethod        PaymentMethod @default(CASH_ON_DELIVERY)
+  paymentStatus        PaymentStatus @default(UNPAID)
+  note                 String?
+  shippingName         String?
+  shippingPhone        String?
   shippingDistrict     String?
   deliveryAddress      String
   courierProvider      String?
@@ -319,6 +319,8 @@ model StoreSettings {
   fbPixelId            String?
   telegramEnabled      Boolean  @default(false)
   steadfastEnabled     Boolean  @default(false)
+  steadfastApiKey      String?
+  steadfastSecretKey   String?
   isActive             Boolean  @default(true)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt

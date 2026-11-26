@@ -1,6 +1,7 @@
 // src/services/courier/SteadfastAdapter.js — Steadfast Packzy API adapter
 import { CourierAdapter } from './CourierAdapter.js';
 import { AppError } from '../../utils/AppError.js';
+import { getSteadfastCredentials } from '../settings.service.js';
 
 export class SteadfastAdapter extends CourierAdapter {
   constructor() {
@@ -10,6 +11,14 @@ export class SteadfastAdapter extends CourierAdapter {
     this.secretKey = process.env.STEADFAST_SECRET_KEY || '';
   }
 
+  /** Admin-saved credentials win; .env values are the fallback. */
+  async loadCredentials() {
+    const creds = await getSteadfastCredentials();
+    this.apiKey = creds.apiKey;
+    this.secretKey = creds.secretKey;
+    return this;
+  }
+
   isConfigured() {
     return Boolean(this.apiKey && this.secretKey);
   }
@@ -17,7 +26,7 @@ export class SteadfastAdapter extends CourierAdapter {
   getHeaders() {
     if (!this.isConfigured()) {
       throw new AppError(
-        'Steadfast courier credentials (STEADFAST_API_KEY, STEADFAST_SECRET_KEY) are not configured on the server.',
+        'Steadfast API Key & Secret Key are not set. Add them in Admin → Store Settings → Steadfast Courier.',
         400
       );
     }

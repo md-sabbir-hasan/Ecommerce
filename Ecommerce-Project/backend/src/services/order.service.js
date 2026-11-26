@@ -437,7 +437,7 @@ export async function dispatchOrderToCourier(orderId, { provider = 'STEADFAST', 
     throw new AppError(`Order already dispatched (Consignment #${order.courierConsignmentId})`, 409);
   }
 
-  const adapter = getCourierAdapter(provider);
+  const adapter = await getCourierAdapter(provider);
   const parcel = await adapter.createParcel(order);
 
   // If PENDING and markShipped is enabled, move PENDING -> CONFIRMED -> SHIPPED cleanly
@@ -499,7 +499,7 @@ export async function syncOrderCourierStatus(orderId) {
     throw new AppError('Order has not been dispatched to a courier yet', 400);
   }
 
-  const adapter = getCourierAdapter(order.courierProvider || 'STEADFAST');
+  const adapter = await getCourierAdapter(order.courierProvider || 'STEADFAST');
   const result = await adapter.getStatus({
     consignmentId: order.courierConsignmentId,
     trackingCode: order.courierTrackingCode,
@@ -515,6 +515,6 @@ export async function syncOrderCourierStatus(orderId) {
 }
 
 export async function checkCourierBalance(provider = 'STEADFAST') {
-  const adapter = getCourierAdapter(provider);
+  const adapter = await getCourierAdapter(provider);
   return adapter.checkBalance();
 }

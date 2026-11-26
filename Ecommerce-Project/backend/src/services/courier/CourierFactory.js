@@ -6,11 +6,14 @@ const ADAPTERS = {
   STEADFAST: SteadfastAdapter,
 };
 
-export function getCourierAdapter(provider = 'STEADFAST') {
+/** Async because credentials may be loaded from the database (admin settings). */
+export async function getCourierAdapter(provider = 'STEADFAST') {
   const key = String(provider || 'STEADFAST').toUpperCase();
   const AdapterClass = ADAPTERS[key];
   if (!AdapterClass) {
     throw new AppError(`Unsupported courier provider: ${provider}`, 400);
   }
-  return new AdapterClass();
+  const adapter = new AdapterClass();
+  if (typeof adapter.loadCredentials === 'function') await adapter.loadCredentials();
+  return adapter;
 }
