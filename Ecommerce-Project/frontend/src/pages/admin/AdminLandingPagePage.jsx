@@ -1,5 +1,5 @@
 // src/pages/admin/AdminLandingPagePage.jsx — Dynamic Landing Page CMS Editor
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Save,
   Loader2,
@@ -20,10 +20,19 @@ import {
   Tag,
   Layers,
   Phone,
+  Palette,
+  PanelTop,
+  ShoppingCart,
+  LayoutTemplate,
+  History,
+  MonitorSmartphone,
+  Wand2,
+  KeyRound,
 } from 'lucide-react'
 import {
   getAdminLandingPage,
   updateAdminLandingPage,
+  restoreLandingRevision,
   uploadSingleImage,
 } from '../../api/adminApi'
 import { useStore } from '../../context/StoreContext'
@@ -31,6 +40,32 @@ import PageMeta from '../../components/common/PageMeta'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
 import ErrorMessage from '../../components/common/ErrorMessage'
 import { getErrorMessage } from '../../utils/formatters'
+import StyleEditor from '../../components/admin/landing/StyleEditor'
+import LivePreview from '../../components/admin/landing/LivePreview'
+import CustomBlocksTab from '../../components/admin/landing/CustomBlocksTab'
+import RevisionsTab from '../../components/admin/landing/RevisionsTab'
+import AIBuilderTab from '../../components/admin/landing/AIBuilderTab'
+import AISettingsTab from '../../components/admin/landing/AISettingsTab'
+import { getAIConfig } from '../../api/aiLandingPageApi'
+import { ImageField, SelectField, TextField, ToggleField } from '../../components/admin/landing/fields'
+import { ThemeTab, HeaderTab, CheckoutTab, FooterExtras } from '../../components/admin/landing/SiteTabs'
+import { DEFAULT_NAV, DEFAULT_FOOTER_LINKS } from '../../utils/siteStyle'
+import { getSectionMeta } from '../../components/landing/sectionRegistry'
+
+const PREVIEW_SCROLL = {
+  layout: 'top',
+  theme: 'top',
+  header: 'top',
+  hero: 'hero',
+  product: 'product-details',
+  benefits: 'benefits',
+  features: 'features',
+  offer: 'offers',
+  reviews: 'reviews',
+  faq: 'faq',
+  checkout: 'checkout-form',
+  footer: 'bottom',
+}
 
 const SECTION_LABELS = {
   hero: 'Hero Section',
@@ -44,6 +79,8 @@ const SECTION_LABELS = {
 
 const EDITOR_TABS = [
   { id: 'layout', label: 'Section Order', icon: Layers },
+  { id: 'theme', label: 'Theme', icon: Palette },
+  { id: 'header', label: 'Header', icon: PanelTop },
   { id: 'hero', label: 'Hero', icon: Sparkles },
   { id: 'product', label: 'Product', icon: Package },
   { id: 'benefits', label: 'Benefits', icon: CheckCircle2 },
@@ -51,7 +88,12 @@ const EDITOR_TABS = [
   { id: 'offer', label: 'Offer', icon: Tag },
   { id: 'reviews', label: 'Reviews', icon: Star },
   { id: 'faq', label: 'FAQ', icon: HelpCircle },
+  { id: 'custom', label: 'Custom Blocks', icon: LayoutTemplate },
+  { id: 'checkout', label: 'Order Form', icon: ShoppingCart },
   { id: 'footer', label: 'Footer', icon: Phone },
+  { id: 'revisions', label: 'History', icon: History },
+  { id: 'ai-builder', label: 'AI Builder', icon: Wand2 },
+  { id: 'ai-settings', label: 'AI Settings', icon: KeyRound },
 ]
 
 function moveItem(arr, index, direction) {
@@ -78,6 +120,10 @@ export default function AdminLandingPagePage() {
   const [savedMsg, setSavedMsg] = useState(null)
   const [dirty, setDirty] = useState(false)
   const [uploadingKey, setUploadingKey] = useState(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [revisionPreview, setRevisionPreview] = useState(null) // { id, snapshot }
+  const [historyRefresh, setHistoryRefresh] = useState(0)
+  const [aiConfig, setAiConfig] = useState(null)
 
   const hydrateFromResponse = useCallback((data) => {
     const lp = data?.landingPage
@@ -139,7 +185,7 @@ export default function AdminLandingPagePage() {
         subtitle: '',
         items: [],
       },
-      footerSection: lp?.footerSection || {
+      footerSection: {
         visible: true,
         description: '',
         badgeText: '',
@@ -147,6 +193,30 @@ export default function AdminLandingPagePage() {
         email: '',
         address: '',
         copyrightText: '',
+        ...(lp?.footerSection || {}),
+        links:
+          Array.isArray(lp?.footerSection?.links) && lp.footerSection.links.length > 0
+            ? lp.footerSection.links
+            : DEFAULT_FOOTER_LINKS,
+        social: Array.isArray(lp?.footerSection?.social) ? lp.footerSection.social : [],
+      },
+      siteConfig: {
+        theme: lp?.siteConfig?.theme || {},
+        header: {
+          visible: true,
+          sticky: true,
+          logoType: 'icon',
+          showStoreName: true,
+          showTrackOrder: true,
+          showPhone: true,
+          ...(lp?.siteConfig?.header || {}),
+          nav: lp?.siteConfig?.header ? lp.siteConfig.header.nav || [] : DEFAULT_NAV,
+        },
+        checkout: lp?.siteConfig?.checkout || {},
+        customSections: Array.isArray(lp?.siteConfig?.customSections) ? lp.siteConfig.customSections : [],
+        ...(lp?.siteConfig?.schemaVersion ? { schemaVersion: lp.siteConfig.schemaVersion } : {}),
+        sections: Array.isArray(lp?.siteConfig?.sections) ? lp.siteConfig.sections : [],
+        ...(lp?.siteConfig?.draft ? { draft: lp.siteConfig.draft } : {}),
       },
     })
     setProductForm(
@@ -161,6 +231,7 @@ export default function AdminLandingPagePage() {
         : null
     )
     setDirty(false)
+    setRevisionPreview(null)
   }, [])
 
   const loadLandingPage = useCallback(() => {
@@ -174,6 +245,9 @@ export default function AdminLandingPagePage() {
 
   useEffect(() => {
     loadLandingPage()
+    getAIConfig()
+      .then((res) => setAiConfig(res.data?.data || null))
+      .catch(() => {})
   }, [loadLandingPage])
 
   // Unsaved changes browser warning
@@ -193,6 +267,18 @@ export default function AdminLandingPagePage() {
     setForm((prev) => ({
       ...prev,
       [sectionKey]: { ...prev[sectionKey], ...patch },
+    }))
+  }
+
+  function updateSite(key, patch) {
+    setDirty(true)
+    setSavedMsg(null)
+    setForm((prev) => ({
+      ...prev,
+      siteConfig: {
+        ...prev.siteConfig,
+        [key]: { ...(prev.siteConfig?.[key] || {}), ...patch },
+      },
     }))
   }
 
@@ -234,8 +320,13 @@ export default function AdminLandingPagePage() {
     setSavedMsg(null)
 
     try {
+      const customIds = new Set((form.siteConfig?.customSections || []).map((b) => b.id))
+      const engineIds = new Set((form.siteConfig?.sections || []).map((s) => s.id))
       const payload = {
         ...form,
+        sectionOrder: form.sectionOrder.filter(
+          (k) => (!k.startsWith('custom-') || customIds.has(k)) && (!k.startsWith('sec-') || engineIds.has(k))
+        ),
         productId: form.productId || null,
         ...(productForm && {
           productUpdate: {
@@ -253,6 +344,7 @@ export default function AdminLandingPagePage() {
       const res = await updateAdminLandingPage(payload)
       hydrateFromResponse(res.data?.data)
       setSavedMsg('Landing page changes saved and published to storefront.')
+      setHistoryRefresh((k) => k + 1)
     } catch (err) {
       setSaveError(getErrorMessage(err, 'Failed to save landing page changes'))
     } finally {
@@ -260,8 +352,92 @@ export default function AdminLandingPagePage() {
     }
   }
 
+  // What the live preview shows: the editor's unsaved data, or an older version being inspected
+  const previewData = useMemo(() => {
+    if (revisionPreview?.snapshot) return revisionPreview.snapshot
+    if (!form) return null
+    const {
+      sectionOrder, heroSection, productSection, benefits, features,
+      offerSection, reviewsSection, faqSection, footerSection, siteConfig,
+    } = form
+    return { sectionOrder, heroSection, productSection, benefits, features, offerSection, reviewsSection, faqSection, footerSection, siteConfig }
+  }, [form, revisionPreview])
+
   if (loading) return <LoadingSpinner label="Loading Landing Page CMS..." fullHeight />
   if (error || !form) return <ErrorMessage message={error} onRetry={loadLandingPage} />
+
+  const customBlocks = form?.siteConfig?.customSections || []
+  const engineSections = form?.siteConfig?.sections || []
+
+  function isSectionVisible(key) {
+    if (key.startsWith('custom-')) return customBlocks.find((b) => b.id === key)?.visible !== false
+    if (key.startsWith('sec-')) return engineSections.find((s) => s.id === key)?.visible !== false
+    return sectionVisibilityMap[key]
+  }
+
+  function sectionLabel(key) {
+    if (key.startsWith('sec-')) {
+      const s = engineSections.find((x) => x.id === key)
+      const meta = getSectionMeta(s?.type)
+      const typeLabel = meta?.label || s?.type || 'Section'
+      const title = s?.content?.title || s?.content?.name || ''
+      return title ? `${typeLabel}: ${title}` : typeLabel
+    }
+    if (!key.startsWith('custom-')) return SECTION_LABELS[key] || key
+    const b = customBlocks.find((x) => x.id === key)
+    return `Custom: ${b?.name || b?.title || b?.type || 'block'}`
+  }
+
+  function setCustomBlocks(updater, orderUpdater) {
+    setDirty(true)
+    setSavedMsg(null)
+    setForm((prev) => ({
+      ...prev,
+      sectionOrder: orderUpdater ? orderUpdater(prev.sectionOrder) : prev.sectionOrder,
+      siteConfig: {
+        ...prev.siteConfig,
+        customSections: updater(prev.siteConfig?.customSections || []),
+      },
+    }))
+  }
+
+  function addCustomBlock(type) {
+    const id = `custom-${Math.random().toString(36).slice(2, 8)}`
+    const base = {
+      id,
+      type,
+      name: '',
+      visible: true,
+      eyebrow: '',
+      title: type === 'banner' ? 'Your headline here' : type === 'text' ? 'New section title' : '',
+      subtitle: '',
+      body: '',
+      image: '',
+      imageAlt: '',
+      imagePosition: 'right',
+      imageWidth: 'normal',
+      buttonText: type === 'banner' ? 'Order Now' : '',
+      buttonHref: type === 'banner' ? '/#checkout-form' : '',
+    }
+    setCustomBlocks((list) => [...list, base], (order) => [...order, id])
+    return id
+  }
+
+  function updateCustomBlock(id, patch) {
+    setCustomBlocks((list) => list.map((b) => (b.id === id ? { ...b, ...patch } : b)))
+  }
+
+  function deleteCustomBlock(id) {
+    setCustomBlocks((list) => list.filter((b) => b.id !== id), (order) => order.filter((k) => k !== id))
+  }
+
+  function moveCustomBlock(id, dir) {
+    setDirty(true)
+    setForm((prev) => {
+      const idx = prev.sectionOrder.indexOf(id)
+      return idx < 0 ? prev : { ...prev, sectionOrder: moveItem(prev.sectionOrder, idx, dir) }
+    })
+  }
 
   const sectionVisibilityMap = {
     hero: form.heroSection?.visible !== false,
@@ -273,7 +449,40 @@ export default function AdminLandingPagePage() {
     faq: form.faqSection?.visible !== false,
   }
 
+  function updateEngineSection(id, patch) {
+    setDirty(true)
+    setSavedMsg(null)
+    setForm((prev) => ({
+      ...prev,
+      siteConfig: {
+        ...prev.siteConfig,
+        sections: (prev.siteConfig?.sections || []).map((s) => (s.id === id ? { ...s, ...patch } : s)),
+      },
+    }))
+  }
+
+  function deleteEngineSection(id) {
+    setDirty(true)
+    setSavedMsg(null)
+    setForm((prev) => ({
+      ...prev,
+      sectionOrder: prev.sectionOrder.filter((k) => k !== id),
+      siteConfig: {
+        ...prev.siteConfig,
+        sections: (prev.siteConfig?.sections || []).filter((s) => s.id !== id),
+      },
+    }))
+  }
+
   function toggleSectionVisibilityByKey(key) {
+    if (key.startsWith('custom-')) {
+      updateCustomBlock(key, { visible: !isSectionVisible(key) })
+      return
+    }
+    if (key.startsWith('sec-')) {
+      updateEngineSection(key, { visible: !isSectionVisible(key) })
+      return
+    }
     const fieldMap = {
       hero: 'heroSection',
       benefits: 'benefits',
@@ -286,6 +495,13 @@ export default function AdminLandingPagePage() {
     const targetField = fieldMap[key]
     if (!targetField) return
     updateSection(targetField, { visible: !sectionVisibilityMap[key] })
+  }
+
+  async function handleRestoreRevision(id) {
+    const res = await restoreLandingRevision(id)
+    hydrateFromResponse(res.data?.data)
+    setSavedMsg('Restored. The version you replaced is kept in History.')
+    setHistoryRefresh((k) => k + 1)
   }
 
   return (
@@ -308,6 +524,18 @@ export default function AdminLandingPagePage() {
               Unsaved changes
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setPreviewOpen((o) => !o)}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+              previewOpen
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+            }`}
+          >
+            <MonitorSmartphone className="h-3.5 w-3.5" />
+            {previewOpen ? 'Hide Live Preview' : 'Live Preview'}
+          </button>
           <a
             href="/"
             target="_blank"
@@ -336,6 +564,17 @@ export default function AdminLandingPagePage() {
       )}
       {saveError && <ErrorMessage message={saveError} />}
 
+      {revisionPreview && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-3">
+          <span>You are previewing an older version. Nothing is changed until you press Restore.</span>
+          <button type="button" onClick={() => setRevisionPreview(null)} className="text-xs font-semibold underline cursor-pointer">
+            Back to my current edits
+          </button>
+        </div>
+      )}
+
+      <div className={previewOpen ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_460px] gap-6 items-start' : ''}>
+      <div className="space-y-6 min-w-0">
       {/* Section Tabs */}
       <div className="bg-white rounded-xl border border-slate-200 p-2 flex gap-1.5 overflow-x-auto">
         {EDITOR_TABS.map((tab) => {
@@ -370,7 +609,7 @@ export default function AdminLandingPagePage() {
           </div>
           <div className="space-y-2">
             {form.sectionOrder.map((secKey, idx) => {
-              const isVisible = sectionVisibilityMap[secKey]
+              const isVisible = isSectionVisible(secKey)
               return (
                 <div
                   key={secKey}
@@ -381,7 +620,7 @@ export default function AdminLandingPagePage() {
                       {idx + 1}
                     </span>
                     <span className="font-semibold text-sm text-slate-900">
-                      {SECTION_LABELS[secKey] || secKey}
+                      {sectionLabel(secKey)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -430,6 +669,18 @@ export default function AdminLandingPagePage() {
       )}
 
       {/* TAB 1: Hero Section */}
+      {activeTab === 'theme' && (
+        <ThemeTab value={form.siteConfig.theme} onChange={(patch) => updateSite('theme', patch)} />
+      )}
+
+      {activeTab === 'header' && (
+        <HeaderTab value={form.siteConfig.header} onChange={(patch) => updateSite('header', patch)} />
+      )}
+
+      {activeTab === 'checkout' && (
+        <CheckoutTab value={form.siteConfig.checkout} onChange={(patch) => updateSite('checkout', patch)} />
+      )}
+
       {activeTab === 'hero' && (
         <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
           <div className="flex items-center justify-between">
@@ -539,6 +790,36 @@ export default function AdminLandingPagePage() {
               </div>
             )}
           </div>
+
+          <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+            <h3 className="text-sm font-bold text-slate-800">Layout &amp; buttons</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <SelectField
+                label="Image position"
+                value={form.heroSection.imagePosition || 'right'}
+                onChange={(v) => updateSection('heroSection', { imagePosition: v })}
+                options={[['right', 'Image on the right'], ['left', 'Image on the left']]}
+              />
+              <TextField
+                label="Second button text (needs combo packages)"
+                value={form.heroSection.secondaryCtaText}
+                onChange={(v) => updateSection('heroSection', { secondaryCtaText: v })}
+                placeholder="View Combo Offers"
+                maxLength={80}
+              />
+            </div>
+            <ToggleField
+              label="Show second button"
+              checked={form.heroSection.showSecondaryCta !== false}
+              onChange={(v) => updateSection('heroSection', { showSecondaryCta: v })}
+            />
+          </div>
+
+          <StyleEditor
+            value={form.heroSection.style}
+            onChange={(style) => updateSection('heroSection', { style })}
+            withCards={false}
+          />
         </div>
       )}
 
@@ -701,6 +982,21 @@ export default function AdminLandingPagePage() {
               </div>
             </div>
           )}
+
+          <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+            <h3 className="text-sm font-bold text-slate-800">Other texts in this section</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <TextField label="Usage box title" value={form.productSection.usageTitle} onChange={(v) => updateSection('productSection', { usageTitle: v })} placeholder="How to Use Daily" maxLength={100} />
+              <TextField label="Ingredients small label" value={form.productSection.ingredientsEyebrow} onChange={(v) => updateSection('productSection', { ingredientsEyebrow: v })} placeholder="Clean Botanical Formula" maxLength={100} />
+              <TextField label="Ingredients title" value={form.productSection.ingredientsTitle} onChange={(v) => updateSection('productSection', { ingredientsTitle: v })} placeholder="Key Natural Ingredients" maxLength={200} />
+            </div>
+          </div>
+
+          <StyleEditor
+            value={form.productSection.style}
+            onChange={(style) => updateSection('productSection', { style })}
+            withCards={false}
+          />
         </div>
       )}
 
@@ -827,9 +1123,36 @@ export default function AdminLandingPagePage() {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
+                <div className="sm:col-span-12">
+                  <ImageField
+                    label="Image (optional, replaces the icon)"
+                    value={item.image}
+                    onChange={(url) =>
+                      updateSectionItems('benefits', (arr) =>
+                        arr.map((it, i) => (i === idx ? { ...it, image: url } : it))
+                      )
+                    }
+                    previewClass="w-16 h-16"
+                  />
+                </div>
               </div>
             ))}
           </div>
+
+          <div className="max-w-xs">
+            <SelectField
+              label="Cards per row (desktop)"
+              value={String(form.benefits.columns || '')}
+              onChange={(v) => updateSection('benefits', { columns: v ? Number(v) : undefined })}
+              options={[['', 'Default'], ['1', '1 per row'], ['2', '2 per row'], ['3', '3 per row'], ['4', '4 per row']]}
+            />
+          </div>
+
+          <StyleEditor
+            value={form.benefits.style}
+            onChange={(style) => updateSection('benefits', { style })}
+            withCards={true}
+          />
         </div>
       )}
 
@@ -983,6 +1306,21 @@ export default function AdminLandingPagePage() {
               </div>
             ))}
           </div>
+
+          <div className="max-w-xs">
+            <SelectField
+              label="Cards per row (desktop)"
+              value={String(form.features.columns || '')}
+              onChange={(v) => updateSection('features', { columns: v ? Number(v) : undefined })}
+              options={[['', 'Default'], ['1', '1 per row'], ['2', '2 per row'], ['3', '3 per row'], ['4', '4 per row']]}
+            />
+          </div>
+
+          <StyleEditor
+            value={form.features.style}
+            onChange={(style) => updateSection('features', { style })}
+            withCards={true}
+          />
         </div>
       )}
 
@@ -1042,6 +1380,19 @@ export default function AdminLandingPagePage() {
               className="input-field"
             />
           </div>
+
+          <ImageField
+            label="Offer image (shown above the title, optional)"
+            value={form.offerSection.image}
+            onChange={(url) => updateSection('offerSection', { image: url })}
+            previewClass="w-48 h-28"
+          />
+
+          <StyleEditor
+            value={form.offerSection.style}
+            onChange={(style) => updateSection('offerSection', { style })}
+            withCards={false}
+          />
         </div>
       )}
 
@@ -1186,9 +1537,34 @@ export default function AdminLandingPagePage() {
                   }
                   className="input-field bg-white"
                 />
+                <ImageField
+                  label="Customer photo (optional)"
+                  value={rev.avatar}
+                  onChange={(url) =>
+                    updateSectionItems('reviewsSection', (arr) =>
+                      arr.map((it, i) => (i === idx ? { ...it, avatar: url } : it))
+                    )
+                  }
+                  previewClass="w-14 h-14"
+                />
               </div>
             ))}
           </div>
+
+          <div className="max-w-xs">
+            <SelectField
+              label="Cards per row (desktop)"
+              value={String(form.reviewsSection.columns || '')}
+              onChange={(v) => updateSection('reviewsSection', { columns: v ? Number(v) : undefined })}
+              options={[['', 'Default'], ['1', '1 per row'], ['2', '2 per row'], ['3', '3 per row'], ['4', '4 per row']]}
+            />
+          </div>
+
+          <StyleEditor
+            value={form.reviewsSection.style}
+            onChange={(style) => updateSection('reviewsSection', { style })}
+            withCards={true}
+          />
         </div>
       )}
 
@@ -1300,6 +1676,12 @@ export default function AdminLandingPagePage() {
               </div>
             ))}
           </div>
+
+          <StyleEditor
+            value={form.faqSection.style}
+            onChange={(style) => updateSection('faqSection', { style })}
+            withCards={true}
+          />
         </div>
       )}
 
@@ -1376,8 +1758,80 @@ export default function AdminLandingPagePage() {
               className="input-field"
             />
           </div>
+
+          <FooterExtras
+            value={form.footerSection}
+            onChange={(patch) => updateSection('footerSection', patch)}
+          />
         </div>
       )}
+
+      {activeTab === 'custom' && (
+        <CustomBlocksTab
+          blocks={customBlocks}
+          engineSections={engineSections}
+          sectionOrder={form.sectionOrder}
+          onAdd={addCustomBlock}
+          onUpdate={updateCustomBlock}
+          onDelete={deleteCustomBlock}
+          onMove={moveCustomBlock}
+          onUpdateEngineSection={updateEngineSection}
+          onDeleteEngineSection={deleteEngineSection}
+        />
+      )}
+
+      {activeTab === 'revisions' && (
+        <RevisionsTab
+          refreshKey={historyRefresh}
+          dirty={dirty}
+          previewingId={revisionPreview?.id}
+          onPreview={(id, snapshot) => {
+            setRevisionPreview({ id, snapshot })
+            setPreviewOpen(true)
+          }}
+          onRestore={handleRestoreRevision}
+        />
+      )}
+
+      {activeTab === 'ai-builder' && (
+        <AIBuilderTab
+          products={products}
+          currentForm={form}
+          aiConfig={aiConfig}
+          onOpenAISettings={() => setActiveTab('ai-settings')}
+          onPublished={(data) => {
+            if (data) hydrateFromResponse(data)
+            setSavedMsg('AI draft published to the live storefront.')
+            setHistoryRefresh((k) => k + 1)
+          }}
+          onApplyDraft={(draft) => {
+            setForm((prev) => ({
+              ...prev,
+              ...draft,
+              siteConfig: {
+                ...(prev?.siteConfig || {}),
+                ...(draft?.siteConfig || {}),
+              },
+            }))
+            setDirty(true)
+            setSavedMsg('AI draft loaded into editor. Click "Save Changes" to publish it to the live storefront.')
+          }}
+        />
+      )}
+
+      {activeTab === 'ai-settings' && (
+        <AISettingsTab onConfigChange={(cfg) => setAiConfig(cfg)} />
+      )}
+      </div>
+
+      {previewOpen && previewData && activeTab !== 'ai-builder' && (
+        <LivePreview
+          data={previewData}
+          scrollTo={PREVIEW_SCROLL[activeTab] || null}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
+      </div>
     </form>
   )
 }

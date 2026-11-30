@@ -262,7 +262,7 @@ export async function trackOrderByNumber(orderNumber, normalizedPhone) {
   return safeOrder;
 }
 
-export async function listOrders(query = {}) {
+export async function listOrders(query = {}, actor = null) {
   const page = Math.max(1, Number(query.page) || 1);
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
   const skip = (page - 1) * limit;
@@ -276,6 +276,14 @@ export async function listOrders(query = {}) {
   }
   if (query.deliveryArea) {
     where.deliveryArea = query.deliveryArea;
+  }
+  if (actor?.role === 'STAFF') {
+    // Staff only ever see orders assigned to them (enforced server-side)
+    where.assignedToId = actor.id;
+  } else if (query.assignedTo === 'unassigned') {
+    where.assignedToId = null;
+  } else if (query.assignedTo) {
+    where.assignedToId = query.assignedTo;
   }
   if (query.today === 'true') {
     const startOfToday = new Date();
@@ -292,14 +300,15 @@ export async function listOrders(query = {}) {
   }
   if (query.search) {
     where.OR = [
-      { orderNumber: { contains: query.search, mode: 'insensitive' } },
+      { orderNumber: { contains: query.search } },
       { shippingPhone: { contains: query.search } },
-      { shippingName: { contains: query.search, mode: 'insensitive' } },
-      { courierTrackingCode: { contains: query.search, mode: 'insensitive' } },
+      { shippingName: { contains: query.search } },
+      { courierTrackingCode: { contains: query.search } },
     ];
   }
 
-  const [total, items] = await Promise.all([
+  const isAdmin = actor?.role !== 'STAFF';
+  const [total, items, unassignedPending] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
@@ -308,13 +317,18 @@ export async function listOrders(query = {}) {
       orderBy: { createdAt: 'desc' },
       include: {
         customer: { select: { id: true, name: true, phone: true } },
+        assignedTo: { select: { id: true, name: true } },
         _count: { select: { items: true } },
       },
     }),
+    isAdmin
+      ? prisma.order.count({ where: { assignedToId: null, status: 'PENDING' } })
+      : Promise.resolve(null),
   ]);
 
   return {
     items,
+    unassignedPending,
     pagination: {
       page,
       limit,
@@ -324,10 +338,85 @@ export async function listOrders(query = {}) {
   };
 }
 
+/** Staff may only touch orders assigned to them. Returns 404 (not 403) so IDs can't be probed. */
+export async function assertOrderAccess(orderId, actor) {
+  if (!actor || actor.role !== 'STAFF') return;
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { assignedToId: true },
+  });
+  if (!order || order.assignedToId !== actor.id) {
+    throw new AppError('Order not found', 404);
+  }
+}
+
+export async function assignOrders({ orderIds, count, status = 'PENDING', assigneeId }, actor) {
+  let assignee = null;
+  if (assigneeId) {
+    assignee = await prisma.user.findUnique({
+      where: { id: assigneeId },
+      select: { id: true, name: true, role: true, isActive: true },
+    });
+    if (!assignee || !assignee.isActive) {
+      throw new AppError('Selected staff member not found or inactive', 404);
+    }
+  }
+
+  // Pick the orders
+  let candidates;
+  if (orderIds?.length) {
+    candidates = await prisma.order.findMany({
+      where: { id: { in: orderIds } },
+      select: { id: true, status: true, assignedToId: true },
+    });
+  } else {
+    candidates = await prisma.order.findMany({
+      where: { assignedToId: null, status },
+      orderBy: { createdAt: 'asc' },
+      take: count,
+      select: { id: true, status: true, assignedToId: true },
+    });
+  }
+
+  const FINAL = ['CANCELLED', 'DELIVERED'];
+  const eligible = candidates.filter(
+    (o) => !FINAL.includes(o.status) && o.assignedToId !== (assigneeId || null)
+  );
+  const skipped = (orderIds?.length || candidates.length) - eligible.length;
+
+  if (eligible.length === 0) {
+    return { assigned: 0, skipped, assignee, requested: count || orderIds?.length || 0 };
+  }
+
+  const ids = eligible.map((o) => o.id);
+  const note = assignee
+    ? `Assigned to ${assignee.name} by ${actor?.name || 'admin'}`
+    : `Unassigned by ${actor?.name || 'admin'}`;
+
+  await prisma.$transaction([
+    prisma.order.updateMany({
+      where: { id: { in: ids } },
+      data: { assignedToId: assigneeId || null, assignedAt: assigneeId ? new Date() : null },
+    }),
+    prisma.orderStatusHistory.createMany({
+      data: eligible.map((o) => ({
+        orderId: o.id,
+        fromStatus: o.status,
+        toStatus: o.status,
+        note,
+        changedById: actor?.id || null,
+      })),
+    }),
+  ]);
+
+  return { assigned: ids.length, skipped, assignee, requested: count || orderIds?.length || 0 };
+}
+
 export async function getOrderById(id) {
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
+      assignedTo: { select: { id: true, name: true } },
       customer: { select: { id: true, name: true, phone: true, email: true } },
       address: true,
       items: {

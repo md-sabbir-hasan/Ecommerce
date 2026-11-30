@@ -64,3 +64,20 @@ export const cancelOrderSchema = z.object({
 export const trackOrderQuerySchema = z.object({
   phone: bdPhoneSchema,
 });
+
+export const assignOrdersSchema = z
+  .object({
+    orderIds: z.array(z.string().uuid()).min(1).max(200).optional(),
+    count: z.coerce.number().int().min(1).max(200).optional(),
+    status: z.enum(['PENDING', 'CONFIRMED']).optional(),
+    assigneeId: z.string().uuid().nullable(),
+  })
+  .refine((d) => d.orderIds || d.count, {
+    message: 'Provide either orderIds or count',
+  })
+  .refine((d) => !(d.orderIds && d.count), {
+    message: 'Provide orderIds or count, not both',
+  })
+  .refine((d) => !(d.count && !d.assigneeId), {
+    message: 'Choose a staff member to assign orders to',
+  });

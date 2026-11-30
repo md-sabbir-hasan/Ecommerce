@@ -17,10 +17,10 @@ const router = Router();
 router.post('/', incompleteOrderLimiter, captureIncompleteOrder);
 
 // Admin follow-up management
-router.get('/', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, listIncompleteOrders);
-router.get('/:id', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, getIncompleteOrderById);
-router.patch('/:id', authenticate, authorize('ADMIN', 'STAFF'), updateIncompleteOrder);
-router.post('/:id/convert', authenticate, authorize('ADMIN', 'STAFF'), convertIncompleteOrder);
-router.delete('/:id', authenticate, authorize('ADMIN', 'STAFF'), deleteIncompleteOrder);
+router.get('/', authenticate, authorize('ADMIN'), adminReadLimiter, listIncompleteOrders);
+router.get('/:id', authenticate, authorize('ADMIN'), adminReadLimiter, getIncompleteOrderById);
+router.patch('/:id', authenticate, authorize('ADMIN'), updateIncompleteOrder);
+router.post('/:id/convert', authenticate, authorize('ADMIN'), convertIncompleteOrder);
+router.delete('/:id', authenticate, authorize('ADMIN'), deleteIncompleteOrder);
 
 export default router;

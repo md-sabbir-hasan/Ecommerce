@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { useAuth } from './context/AuthContext.jsx'
 import HomePage from './pages/HomePage.jsx'
 import ProductDetailPage from './pages/ProductDetailPage.jsx'
 import CartPage from './pages/CartPage.jsx'
@@ -17,6 +18,21 @@ import AdminCustomersPage from './pages/admin/AdminCustomersPage.jsx'
 import AdminIncompleteOrdersPage from './pages/admin/AdminIncompleteOrdersPage.jsx'
 import AdminLandingPagePage from './pages/admin/AdminLandingPagePage.jsx'
 import AdminSettingsPage from './pages/admin/AdminSettingsPage.jsx'
+import AdminStaffPage from './pages/admin/AdminStaffPage.jsx'
+
+/** Admin-only page guard: staff are sent to the orders page instead. */
+function AdminOnly({ children }) {
+  return (
+    <ProtectedRoute roles={['ADMIN']} fallback="/admin/orders">
+      {children}
+    </ProtectedRoute>
+  )
+}
+
+function AdminHome() {
+  const { user } = useAuth()
+  return <Navigate to={user?.role === 'STAFF' ? '/admin/orders' : '/admin/dashboard'} replace />
+}
 
 export default function App() {
   return (
@@ -35,20 +51,21 @@ export default function App() {
       <Route
         path="/admin"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['ADMIN', 'STAFF']}>
             <AdminLayout />
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/admin/dashboard" replace />} />
-        <Route path="dashboard" element={<AdminDashboardPage />} />
+        <Route index element={<AdminHome />} />
+        <Route path="dashboard" element={<AdminOnly><AdminDashboardPage /></AdminOnly>} />
         <Route path="orders" element={<AdminOrdersPage />} />
         <Route path="orders/:id" element={<AdminOrderDetailPage />} />
-        <Route path="incomplete-orders" element={<AdminIncompleteOrdersPage />} />
-        <Route path="products" element={<AdminProductsPage />} />
-        <Route path="landing-page" element={<AdminLandingPagePage />} />
-        <Route path="customers" element={<AdminCustomersPage />} />
-        <Route path="settings" element={<AdminSettingsPage />} />
+        <Route path="incomplete-orders" element={<AdminOnly><AdminIncompleteOrdersPage /></AdminOnly>} />
+        <Route path="products" element={<AdminOnly><AdminProductsPage /></AdminOnly>} />
+        <Route path="landing-page" element={<AdminOnly><AdminLandingPagePage /></AdminOnly>} />
+        <Route path="customers" element={<AdminOnly><AdminCustomersPage /></AdminOnly>} />
+        <Route path="staff" element={<AdminOnly><AdminStaffPage /></AdminOnly>} />
+        <Route path="settings" element={<AdminOnly><AdminSettingsPage /></AdminOnly>} />
       </Route>
 
       {/* 404 */}

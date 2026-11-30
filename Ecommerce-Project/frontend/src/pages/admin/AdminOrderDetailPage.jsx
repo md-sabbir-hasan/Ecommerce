@@ -12,15 +12,19 @@ import {
   MapPin,
   Clock,
   Loader2,
+  UserCheck,
 } from 'lucide-react'
 import {
+  assignOrders,
   cancelOrder,
   dispatchOrderCourier,
   getAdminOrderById,
+  getStaffList,
   syncOrderCourierStatus,
   updateOrderPaymentStatus,
   updateOrderStatus,
 } from '../../api/adminApi'
+import { useAuth } from '../../context/AuthContext'
 import { useStore } from '../../context/StoreContext'
 import PageMeta from '../../components/common/PageMeta'
 import LoadingSpinner from '../../components/common/LoadingSpinner'
@@ -39,6 +43,8 @@ const NEXT_STATUS_OPTIONS = {
 export default function AdminOrderDetailPage() {
   const { id } = useParams()
   const { settings } = useStore()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'ADMIN'
   const currency = settings?.currency || 'BDT'
 
   const [order, setOrder] = useState(null)
@@ -49,6 +55,8 @@ export default function AdminOrderDetailPage() {
   const [actionMessage, setActionMessage] = useState(null)
   const [actionError, setActionError] = useState(null)
   const [statusNote, setStatusNote] = useState('')
+  const [staff, setStaff] = useState([])
+  const [assignTo, setAssignTo] = useState('')
 
   const fetchOrder = useCallback(() => {
     setLoading(true)
@@ -62,6 +70,35 @@ export default function AdminOrderDetailPage() {
   useEffect(() => {
     fetchOrder()
   }, [fetchOrder])
+
+  useEffect(() => {
+    if (!isAdmin) return
+    getStaffList()
+      .then((res) => setStaff((res.data?.data || []).filter((m) => m.isActive)))
+      .catch(() => setStaff([]))
+  }, [isAdmin])
+
+  async function handleAssign() {
+    if (!assignTo) return
+    const unassign = assignTo === '__none__'
+    setActionLoading(true)
+    setActionError(null)
+    setActionMessage(null)
+    try {
+      await assignOrders({ orderIds: [id], assigneeId: unassign ? null : assignTo })
+      const picked = staff.find((m) => m.id === assignTo)
+      setOrder((prev) => ({
+        ...prev,
+        assignedTo: unassign ? null : { id: picked.id, name: picked.name },
+      }))
+      setAssignTo('')
+      setActionMessage(unassign ? 'Assignment removed.' : `Order assigned to ${picked?.name}.`)
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to assign order'))
+    } finally {
+      setActionLoading(false)
+    }
+  }
 
   async function handleStatusTransition(nextStatus) {
     setActionLoading(true)
@@ -147,7 +184,7 @@ export default function AdminOrderDetailPage() {
   if (!order) return null
 
   const nextStatuses = NEXT_STATUS_OPTIONS[order.status] || []
-  const canCancel = !['DELIVERED', 'CANCELLED'].includes(order.status)
+  const canCancel = isAdmin && !['DELIVERED', 'CANCELLED'].includes(order.status)
 
   return (
     <div className="space-y-6">
@@ -168,7 +205,10 @@ export default function AdminOrderDetailPage() {
               <AdminStatusBadge status={order.status} />
               <AdminStatusBadge status={order.paymentStatus} />
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">Placed {formatDate(order.createdAt)}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Placed {formatDate(order.createdAt)}
+              {order.assignedTo ? ` • Assigned to ${order.assignedTo.name}` : isAdmin ? ' • Unassigned' : ''}
+            </p>
           </div>
         </div>
 
@@ -309,6 +349,48 @@ export default function AdminOrderDetailPage() {
 
         {/* Right Col: Actions + Courier */}
         <div className="space-y-6">
+          {/* Assignment (admin only) */}
+          {isAdmin && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-slate-500" />
+                <h2 className="text-base font-bold text-slate-900">Assigned To</h2>
+              </div>
+              <p className="text-sm text-slate-700">
+                {order.assignedTo ? (
+                  <span className="font-semibold">{order.assignedTo.name}</span>
+                ) : (
+                  <span className="text-slate-400">Unassigned</span>
+                )}
+              </p>
+              <div className="flex gap-2">
+                <select
+                  value={assignTo}
+                  onChange={(e) => setAssignTo(e.target.value)}
+                  className="input-field bg-white flex-1"
+                >
+                  <option value="">{order.assignedTo ? 'Reassign to…' : 'Assign to…'}</option>
+                  {staff
+                    .filter((m) => m.id !== order.assignedTo?.id)
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  {order.assignedTo && <option value="__none__">— Remove assignment —</option>}
+                </select>
+                <button
+                  type="button"
+                  disabled={actionLoading || !assignTo}
+                  onClick={handleAssign}
+                  className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Status Management */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <h2 className="text-base font-bold text-slate-900">Update Order Status</h2>
@@ -362,16 +444,20 @@ export default function AdminOrderDetailPage() {
               <label className="block text-xs font-semibold uppercase text-slate-500">
                 Payment Status
               </label>
-              <select
-                value={order.paymentStatus}
-                disabled={actionLoading}
-                onChange={(e) => handlePaymentChange(e.target.value)}
-                className="input-field bg-white"
-              >
-                <option value="UNPAID">UNPAID</option>
-                <option value="PAID">PAID</option>
-                <option value="REFUNDED">REFUNDED</option>
-              </select>
+              {isAdmin ? (
+                <select
+                  value={order.paymentStatus}
+                  disabled={actionLoading}
+                  onChange={(e) => handlePaymentChange(e.target.value)}
+                  className="input-field bg-white"
+                >
+                  <option value="UNPAID">UNPAID</option>
+                  <option value="PAID">PAID</option>
+                  <option value="REFUNDED">REFUNDED</option>
+                </select>
+              ) : (
+                <p className="text-sm font-semibold text-slate-800">{order.paymentStatus}</p>
+              )}
             </div>
           </div>
 

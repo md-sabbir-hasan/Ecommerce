@@ -22,6 +22,13 @@ export const syncOrderCourierStatus = (id) => api.get(`/orders/${id}/courier/sta
 export const getCourierBalance = (provider = 'STEADFAST') =>
   api.get('/orders/courier/balance', { params: { provider } })
 
+export const assignOrders = (payload) => api.post('/orders/assign', payload)
+
+// Staff (ADMIN only)
+export const getStaffList = () => api.get('/users/staff')
+export const createStaffMember = (payload) => api.post('/users/staff', payload)
+export const updateStaffMember = (id, payload) => api.patch(`/users/staff/${id}`, payload)
+
 // Products & Categories
 export const getAdminProducts = (params = {}) => api.get('/products/admin', { params })
 export const createProduct = (payload) => api.post('/products', payload)
@@ -63,3 +70,6 @@ export const getIntegrationsStatus = () => api.get('/settings/integrations-statu
 // Dynamic Landing Page CMS
 export const getAdminLandingPage = () => api.get('/admin/landing-page')
 export const updateAdminLandingPage = (payload) => api.put('/admin/landing-page', payload)
+export const getLandingRevisions = () => api.get('/admin/landing-page/revisions')
+export const getLandingRevision = (id) => api.get(`/admin/landing-page/revisions/${id}`)
+export const restoreLandingRevision = (id) => api.post(`/admin/landing-page/revisions/${id}/restore`)

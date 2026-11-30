@@ -15,18 +15,23 @@ import {
   ShieldCheck,
   ChevronRight,
   LayoutTemplate,
+  UserCog,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useStore } from '../../context/StoreContext'
 
+const ADMIN_ONLY = ['ADMIN']
+const ALL_ROLES  = ['ADMIN', 'STAFF']
+
 const NAV_ITEMS = [
-  { to: '/admin/dashboard',         label: 'Dashboard',         icon: LayoutDashboard, end: true  },
-  { to: '/admin/orders',            label: 'Orders',            icon: ShoppingBag                 },
-  { to: '/admin/incomplete-orders', label: 'Incomplete Orders', icon: PhoneCall                   },
-  { to: '/admin/products',          label: 'Products & Offers', icon: Package                     },
-  { to: '/admin/landing-page',      label: 'Landing Page',      icon: LayoutTemplate              },
-  { to: '/admin/customers',         label: 'Customers',         icon: Users                       },
-  { to: '/admin/settings',          label: 'Store Settings',    icon: Settings                    },
+  { to: '/admin/dashboard',         label: 'Dashboard',         icon: LayoutDashboard, end: true, roles: ADMIN_ONLY },
+  { to: '/admin/orders',            label: 'Orders',            icon: ShoppingBag,                roles: ALL_ROLES  },
+  { to: '/admin/incomplete-orders', label: 'Incomplete Orders', icon: PhoneCall,                  roles: ADMIN_ONLY },
+  { to: '/admin/products',          label: 'Products & Offers', icon: Package,                    roles: ADMIN_ONLY },
+  { to: '/admin/landing-page',      label: 'Landing Page',      icon: LayoutTemplate,             roles: ADMIN_ONLY },
+  { to: '/admin/customers',         label: 'Customers',         icon: Users,                      roles: ADMIN_ONLY },
+  { to: '/admin/staff',             label: 'Staff',             icon: UserCog,                    roles: ADMIN_ONLY },
+  { to: '/admin/settings',          label: 'Store Settings',    icon: Settings,                   roles: ADMIN_ONLY },
 ]
 
 function getPageTitle(pathname) {
@@ -74,7 +79,7 @@ export default function AdminLayout() {
       >
         {/* Logo */}
         <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800 shrink-0">
-          <Link to="/admin/dashboard" className="flex items-center gap-2.5 font-bold text-white min-w-0">
+          <Link to={user?.role === 'STAFF' ? '/admin/orders' : '/admin/dashboard'} className="flex items-center gap-2.5 font-bold text-white min-w-0">
             <div className="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
               <ShieldCheck className="h-4.5 w-4.5" />
             </div>
@@ -82,7 +87,9 @@ export default function AdminLayout() {
               <div className="text-sm font-bold truncate max-w-[138px]">
                 {settings?.storeName || 'Store Admin'}
               </div>
-              <div className="text-[11px] font-medium text-emerald-400">Admin Console</div>
+              <div className="text-[11px] font-medium text-emerald-400">
+                {user?.role === 'STAFF' ? 'Staff Console' : 'Admin Console'}
+              </div>
             </div>
           </Link>
           <button
@@ -97,7 +104,7 @@ export default function AdminLayout() {
 
         {/* Navigation */}
         <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto" aria-label="Admin navigation">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.filter((item) => item.roles.includes(user?.role)).map((item) => {
             const Icon = item.icon
             return (
               <NavLink
@@ -167,7 +174,7 @@ export default function AdminLayout() {
 
             {/* Breadcrumb */}
             <div className="flex items-center gap-1.5 text-sm text-slate-500">
-              <span className="hidden sm:inline">Admin</span>
+              <span className="hidden sm:inline">{user?.role === 'STAFF' ? 'Staff' : 'Admin'}</span>
               <ChevronRight className="h-3.5 w-3.5 hidden sm:inline text-slate-300" />
               <span className="font-semibold text-slate-800">{pageTitle}</span>
             </div>

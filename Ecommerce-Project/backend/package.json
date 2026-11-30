@@ -5,6 +5,8 @@
   "main": "src/server.js",
   "type": "module",
   "scripts": {
+    "postinstall": "prisma generate",
+    "build": "prisma generate",
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "db:generate": "prisma generate",
@@ -21,7 +23,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@prisma/adapter-pg": "^7.10.1",
+    "@google/genai": "^3.6.1",
+    "@prisma/adapter-mariadb": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
@@ -33,14 +36,13 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
-    "pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "sharp": "^0.35.5",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "nodemon": "^3.1.14",
-    "prisma": "^7.10.1"
+    "nodemon": "^3.1.14"
   },
   "allowScripts": {
     "prisma@7.10.1": true,

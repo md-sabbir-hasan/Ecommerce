@@ -53,17 +53,21 @@ body {
   background-color: #d1d5db;
 }
 
-.input-field {
-  width: 100%;
-  border: 1px solid #d1d5db;
-  border-radius: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  outline: none;
-}
-.input-field:focus {
-  border-color: transparent;
-  box-shadow: 0 0 0 2px var(--color-primary-500);
+/* In @layer components so Tailwind utilities (pl-9, pr-11, md:w-48 …) can override it */
+@layer components {
+  .input-field {
+    width: 100%;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    outline: none;
+    background-color: #fff;
+  }
+  .input-field:focus {
+    border-color: transparent;
+    box-shadow: 0 0 0 2px var(--color-primary-500);
+  }
 }
 
 .card {
@@ -96,4 +100,18 @@ html {
     margin: 0 !important;
     width: 100% !important;
   }
+}
+
+/* Landing page cards with an admin-chosen text colour: children inherit it instead of their default colours */
+.card-custom-text h3,
+.card-custom-text h4,
+.card-custom-text p,
+.card-custom-text span,
+.card-custom-text button {
+  color: inherit;
+}
+
+/* Anchor links should not hide a section's top under the sticky header */
+section[id] {
+  scroll-margin-top: 6rem;
 }

@@ -95,10 +95,10 @@ export async function listIncompleteOrders(query = {}) {
   }
   if (query.search) {
     where.OR = [
-      { customerName: { contains: query.search, mode: 'insensitive' } },
+      { customerName: { contains: query.search } },
       { phone: { contains: query.search } },
-      { district: { contains: query.search, mode: 'insensitive' } },
-      { address: { contains: query.search, mode: 'insensitive' } },
+      { district: { contains: query.search } },
+      { address: { contains: query.search } },
     ];
   }
 

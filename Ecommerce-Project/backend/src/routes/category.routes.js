@@ -6,6 +6,6 @@ import { authenticate, authorize } from '../middleware/auth.js';
 const router = Router();
 
 router.get('/', listCategories);
-router.post('/', authenticate, authorize('ADMIN', 'STAFF'), createCategory);
+router.post('/', authenticate, authorize('ADMIN'), createCategory);
 
 export default router;

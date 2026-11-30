@@ -6,6 +6,6 @@ import { adminReadLimiter } from '../middleware/rateLimiter.js';
 
 const router = Router();
 
-router.get('/', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, getOverview);
+router.get('/', authenticate, authorize('ADMIN'), adminReadLimiter, getOverview);
 
 export default router;

@@ -9,7 +9,7 @@ import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = Router();
 
-router.use(authenticate, authorize('ADMIN', 'STAFF'));
+router.use(authenticate, authorize('ADMIN'));
 
 router.post('/image', uploadMiddleware.single('image'), uploadSingleImage);
 router.post('/images', uploadMiddleware.array('images', 8), uploadMultipleImages);

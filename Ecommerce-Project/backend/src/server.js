@@ -1,24 +1,27 @@
 // src/server.js — Application entry point
 import app from './app.js';
 import { connectDatabase } from './database/client.js';
+import { runMigrations, ensureAdmin } from './database/bootstrap.js';
 import logger from './utils/logger.js';
 
 const PORT = process.env.PORT || 5000;
 
-async function startServer() {
-  try {
-    // Connect to database
-    await connectDatabase();
+// Start listening immediately (Hostinger expects listen() within ~3 seconds),
+// then run migrations / DB connection in the background.
+app.listen(PORT, () => {
+  logger.warn(`✅ Server listening on port ${PORT} (${process.env.NODE_ENV})`);
+});
 
-    // Start HTTP server
-    app.listen(PORT, () => {
-      logger.info(`✅ Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
-      logger.info(`📡 Health check: http://localhost:${PORT}/api/v1/health`);
-    });
+async function bootstrap() {
+  try {
+    if (process.env.NODE_ENV === 'production') runMigrations();
+    await connectDatabase();
+    if (process.env.NODE_ENV === 'production') await ensureAdmin();
+    logger.warn('✅ Startup tasks completed');
   } catch (error) {
-    logger.error('❌ Failed to start server:', error);
+    logger.error('❌ Startup task failed:', error);
     process.exit(1);
   }
 }
 
-startServer();
+bootstrap();

@@ -129,3 +129,15 @@ export const incompleteOrderLimiter = rateLimit({
   legacyHeaders: false,
   handler: createRateLimitHandler('incompleteOrderLimiter', 'Too many draft updates.'),
 });
+
+export const aiLandingLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number(process.env.AI_RATE_LIMIT_MAX) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.user?.id ? `ai:${req.user.id}` : ipKeyGenerator(req.ip)),
+  handler: createRateLimitHandler(
+    'aiLandingLimiter',
+    'Too many AI generation requests. Please wait a few minutes and try again.'
+  ),
+});

@@ -255,6 +255,8 @@ export async function getOrCreateLandingPage() {
 
   return {
     ...page,
+    // Older rows have no siteConfig (theme / header / checkout) yet; always return an object
+    siteConfig: page.siteConfig ?? {},
     product: formatProduct(product),
   };
 }
@@ -287,7 +289,62 @@ export async function getAdminLandingPageData() {
   };
 }
 
-export async function updateLandingPageData(payload) {
+// ── Revision history ─────────────────────────────────────────
+
+const SNAPSHOT_FIELDS = [
+  'sectionOrder',
+  'heroSection',
+  'productSection',
+  'benefits',
+  'features',
+  'offerSection',
+  'reviewsSection',
+  'faqSection',
+  'footerSection',
+  'siteConfig',
+];
+const MAX_REVISIONS = 30;
+
+function pickSnapshot(page) {
+  const snap = {};
+  for (const f of SNAPSHOT_FIELDS) {
+    snap[f] = page[f] ?? (f === 'siteConfig' ? {} : null);
+  }
+  return snap;
+}
+
+export async function listLandingRevisions() {
+  const page = await getOrCreateLandingPage();
+  return prisma.landingPageRevision.findMany({
+    where: { landingPageId: page.id },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_REVISIONS,
+    select: { id: true, source: true, createdByName: true, createdAt: true },
+  });
+}
+
+export async function getLandingRevision(id) {
+  const page = await getOrCreateLandingPage();
+  const revision = await prisma.landingPageRevision.findFirst({
+    where: { id, landingPageId: page.id },
+  });
+  if (!revision) throw new AppError('Revision not found', 404);
+  return revision;
+}
+
+export async function restoreLandingRevision(id, user) {
+  const revision = await getLandingRevision(id);
+  const payload = {};
+  for (const f of SNAPSHOT_FIELDS) {
+    if (revision.snapshot?.[f] !== undefined && revision.snapshot[f] !== null) {
+      payload[f] = revision.snapshot[f];
+    }
+  }
+  // The state being replaced is saved as a new revision, so a restore can be undone too
+  return updateLandingPageData(payload, { user, source: 'restore' });
+}
+
+export async function updateLandingPageData(payload, options = {}) {
   const existing = await getOrCreateLandingPage();
   const targetProductId =
     payload.productId !== undefined ? payload.productId : existing.productId || existing.product?.id;
@@ -315,10 +372,37 @@ export async function updateLandingPageData(payload) {
       'reviewsSection',
       'faqSection',
       'footerSection',
+      'siteConfig',
     ];
     for (const f of fields) {
       if (payload[f] !== undefined) {
         landingUpdate[f] = payload[f];
+      }
+    }
+
+    // Keep the previous state so the admin can go back to it
+    const changed = SNAPSHOT_FIELDS.some(
+      (f) =>
+        landingUpdate[f] !== undefined &&
+        JSON.stringify(landingUpdate[f]) !== JSON.stringify(existing[f] ?? (f === 'siteConfig' ? {} : null))
+    );
+    if (changed) {
+      await tx.landingPageRevision.create({
+        data: {
+          landingPageId: existing.id,
+          snapshot: pickSnapshot(existing),
+          source: options.source || 'save',
+          createdByName: options.user?.name ? String(options.user.name).slice(0, 120) : null,
+        },
+      });
+      const stale = await tx.landingPageRevision.findMany({
+        where: { landingPageId: existing.id },
+        orderBy: { createdAt: 'desc' },
+        skip: MAX_REVISIONS,
+        select: { id: true },
+      });
+      if (stale.length > 0) {
+        await tx.landingPageRevision.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } });
       }
     }
 

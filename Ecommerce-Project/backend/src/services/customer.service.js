@@ -98,9 +98,9 @@ export async function listCustomers(query = {}) {
   const where = {};
   if (query.search) {
     where.OR = [
-      { name: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search } },
       { phone: { contains: query.search } },
-      { email: { contains: query.search, mode: 'insensitive' } },
+      { email: { contains: query.search } },
     ];
   }
 

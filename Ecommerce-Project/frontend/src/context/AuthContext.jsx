@@ -8,6 +8,8 @@ import {
 } from '../api/axios'
 import { getAdminProfile, loginAdmin, logoutAdmin } from '../api/adminApi'
 
+const ALLOWED_ROLES = ['ADMIN', 'STAFF']
+
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
@@ -20,7 +22,7 @@ export function AuthProvider({ children }) {
    * Verify the stored tokens against GET /auth/me.
    * - If no tokens exist → clear state immediately (no network call).
    * - If the call fails (expired / revoked) → clear tokens silently.
-   * - If the user role isn't ADMIN → clear tokens and reject.
+   * - If the user role isn't ADMIN or STAFF → clear tokens and reject.
    */
   const checkSession = useCallback(async () => {
     const token   = getAccessToken()
@@ -36,8 +38,8 @@ export function AuthProvider({ children }) {
       const res    = await getAdminProfile()
       const profile = res.data?.data || null
 
-      if (!profile || profile.role !== 'ADMIN') {
-        // Non-admin or missing profile → boot out
+      if (!profile || !ALLOWED_ROLES.includes(profile.role)) {
+        // Unknown role or missing profile → boot out
         clearAuthTokens()
         setUser(null)
       } else {
@@ -68,10 +70,10 @@ export function AuthProvider({ children }) {
     const { token, refreshToken, user: loggedUser } = res.data?.data || {}
 
     if (!token) throw new Error('No authentication token received. Please try again.')
-    if (loggedUser?.role !== 'ADMIN') {
+    if (!ALLOWED_ROLES.includes(loggedUser?.role)) {
       clearAuthTokens()
       setUser(null)
-      throw new Error('Access denied. Only ADMIN accounts can sign in here.')
+      throw new Error('Access denied. This account cannot sign in here.')
     }
 
     setAuthTokens({ token, refreshToken })
@@ -101,7 +103,7 @@ export function AuthProvider({ children }) {
   const value = {
     user,
     loading,
-    isAuthenticated: Boolean(user && user.role === 'ADMIN'),
+    isAuthenticated: Boolean(user && ALLOWED_ROLES.includes(user.role)),
     login,
     logout,
     checkSession,

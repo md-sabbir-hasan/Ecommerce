@@ -10,9 +10,11 @@ import LoadingSpinner from '../common/LoadingSpinner'
  *   post-login redirect).
  * - If authenticated but wrong role → bounces to storefront home.
  *
- * Default: only ADMIN role is permitted (not STAFF).
+ * Default: only ADMIN role is permitted. Pass roles={['ADMIN','STAFF']} to allow staff.
+ * Pass `fallback` (e.g. '/admin/orders') to send a signed-in user with the wrong
+ * role to that page instead of the storefront.
  */
-export default function ProtectedRoute({ children, roles = ['ADMIN'] }) {
+export default function ProtectedRoute({ children, roles = ['ADMIN'], fallback = '/' }) {
   const { user, loading, isAuthenticated } = useAuth()
   const location = useLocation()
 
@@ -34,8 +36,8 @@ export default function ProtectedRoute({ children, roles = ['ADMIN'] }) {
   }
 
   if (roles.length > 0 && !roles.includes(user?.role)) {
-    // Wrong role — bounce to storefront
-    return <Navigate to="/" replace />
+    // Wrong role — bounce
+    return <Navigate to={fallback} replace />
   }
 
   return children

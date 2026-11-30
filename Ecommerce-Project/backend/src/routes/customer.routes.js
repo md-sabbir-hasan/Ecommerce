@@ -12,7 +12,7 @@ import { adminReadLimiter } from '../middleware/rateLimiter.js';
 const router = Router();
 
 // All customer management endpoints are protected for admin/staff
-router.use(authenticate, authorize('ADMIN', 'STAFF'));
+router.use(authenticate, authorize('ADMIN'));
 
 router.post('/', createCustomer);
 router.get('/', adminReadLimiter, listCustomers);

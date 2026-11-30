@@ -12,8 +12,8 @@ import { adminReadLimiter } from '../middleware/rateLimiter.js';
 const router = Router();
 
 router.get('/public', getPublicSettings);
-router.get('/integrations-status', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, getIntegrationsStatus);
-router.get('/', authenticate, authorize('ADMIN', 'STAFF'), adminReadLimiter, getSettings);
+router.get('/integrations-status', authenticate, authorize('ADMIN'), adminReadLimiter, getIntegrationsStatus);
+router.get('/', authenticate, authorize('ADMIN'), adminReadLimiter, getSettings);
 router.put('/', authenticate, authorize('ADMIN'), updateSettings);
 
 export default router;

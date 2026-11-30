@@ -24,7 +24,7 @@ Validation/client/server errors:
 
 ### Health
 - `GET /health` — Public basic health check
-- `GET /health/detailed` — Public health + PostgreSQL connectivity + memory
+- `GET /health/detailed` — Public health + MySQL connectivity + memory
 
 ### Authentication
 - `POST /auth/login` — Login with `{ email, password }` → returns `{ token, refreshToken, user }`
@@ -61,3 +61,71 @@ Validation/client/server errors:
 - `GET /settings/public` — Public store branding & delivery charge settings
 - `GET /settings` — **(Admin/Staff)** Get store & delivery charge settings
 - `PUT /settings` — **(Admin)** Update store & delivery charge settings
+
+### Conversational AI Landing Page Design Engine (Admin Only)
+
+All endpoints below require `Authorization: Bearer <token>` with `ADMIN` role.
+Base prefix: `/api/v1/admin/ai/conversation`
+
+#### `POST /admin/ai/conversation/chat`
+Rate-limited by `aiLandingLimiter` (20 req / 15 min per admin).
+
+**Request Body:**
+```json
+{
+  "message": "I need a premium landing page for a herbal supplement targeting customers in Bangladesh.",
+  "sessionId": "optional-uuid-to-continue-session",
+  "productId": "optional-product-uuid",
+  "referenceImage": { "url": "/uploads/ref.png" },
+  "referenceImages": [{ "base64": "...", "mimeType": "image/jpeg" }],
+  "currentDraft": {},
+  "save": false,
+  "forceGenerate": false
+}
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "AI response generated",
+  "data": {
+    "sessionId": "uuid",
+    "responseType": "conversation | clarification | design_plan | page_generated | page_updated",
+    "message": "Natural conversational reply in English or Bengali",
+    "designPlan": {
+      "concept": "...",
+      "layoutComposition": "...",
+      "colorStrategy": "...",
+      "typographyHierarchy": "...",
+      "visualHierarchy": "...",
+      "imagePlacement": "...",
+      "sectionStrategy": "...",
+      "conversionStrategy": "...",
+      "targetAudience": "...",
+      "estimatedSections": ["hero", "benefits", "product", "features", "offer", "reviews", "faq"]
+    },
+    "draft": null,
+    "patchSections": null,
+    "saved": false,
+    "followUpSuggestions": ["...", "..."],
+    "referenceAnalysis": null,
+    "model": "gemini-3.8-flash",
+    "usage": {}
+  }
+}
+```
+
+- `responseType = "conversation"` or `"clarification"`: `draft` and `patchSections` are `null`.
+- `responseType = "design_plan"`: `designPlan` is populated; `draft` is `null`.
+- `responseType = "page_generated"`: `draft` contains the full validated landing page payload (including custom `siteConfig.theme` and per-section `style`).
+- `responseType = "page_updated"`: `patchSections` contains only the modified sections, and `draft` contains the merged, validated full page payload.
+
+#### Session & Draft Management
+- `GET /admin/ai/conversation/sessions?limit=20` — List active design sessions for the current admin.
+- `POST /admin/ai/conversation/sessions` — Create a new empty session (`{ productId? }`).
+- `GET /admin/ai/conversation/sessions/:sessionId` — Retrieve a session with its message history, `designPlan`, and `lastDraft`.
+- `DELETE /admin/ai/conversation/sessions/:sessionId` — Archive a session (`status: "archived"`).
+- `GET /admin/ai/conversation/sessions/:sessionId/export` — Export session metadata, messages, `designPlan`, and `lastDraft`.
+- `POST /admin/ai/conversation/sessions/:sessionId/save-draft` — Save `{ draft? }` (falls back to session `lastDraft`) without publishing.
+- `POST /admin/ai/conversation/sessions/:sessionId/publish` — Publish `{ draft? }` (falls back to session `lastDraft`) to the live storefront.

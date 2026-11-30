@@ -7,6 +7,7 @@ import {
   updatePaymentStatusSchema,
   dispatchCourierSchema,
   cancelOrderSchema,
+  assignOrdersSchema,
   trackOrderQuerySchema,
 } from '../validators/order.validator.js';
 import * as orderService from '../services/order.service.js';
@@ -36,7 +37,7 @@ export async function trackOrder(req, res, next) {
 
 export async function listOrders(req, res, next) {
   try {
-    const result = await orderService.listOrders(req.query);
+    const result = await orderService.listOrders(req.query, req.user);
     return ApiResponse.success(res, result, 'Orders retrieved');
   } catch (error) {
     next(error);
@@ -45,6 +46,7 @@ export async function listOrders(req, res, next) {
 
 export async function getOrderById(req, res, next) {
   try {
+    await orderService.assertOrderAccess(req.params.id, req.user);
     const order = await orderService.getOrderById(req.params.id);
     return ApiResponse.success(res, order, 'Order retrieved');
   } catch (error) {
@@ -54,7 +56,11 @@ export async function getOrderById(req, res, next) {
 
 export async function updateOrderStatus(req, res, next) {
   try {
+    await orderService.assertOrderAccess(req.params.id, req.user);
     const data = validate(updateOrderStatusSchema, req.body);
+    if (req.user.role === 'STAFF' && data.status === 'CANCELLED') {
+      return ApiResponse.forbidden(res, 'Only an admin can cancel orders');
+    }
     const order = await orderService.updateOrderStatus(req.params.id, data, req.user.id);
     return ApiResponse.success(res, order, 'Order status updated');
   } catch (error) {
@@ -84,6 +90,7 @@ export async function updatePaymentStatus(req, res, next) {
 
 export async function dispatchCourier(req, res, next) {
   try {
+    await orderService.assertOrderAccess(req.params.id, req.user);
     const data = validate(dispatchCourierSchema, req.body || {});
     const order = await orderService.dispatchOrderToCourier(req.params.id, data, req.user.id);
     return ApiResponse.success(res, order, 'Order dispatched to courier');
@@ -94,6 +101,7 @@ export async function dispatchCourier(req, res, next) {
 
 export async function syncCourierStatus(req, res, next) {
   try {
+    await orderService.assertOrderAccess(req.params.id, req.user);
     const order = await orderService.syncOrderCourierStatus(req.params.id);
     return ApiResponse.success(res, order, 'Courier status synced');
   } catch (error) {
@@ -105,6 +113,16 @@ export async function getCourierBalance(req, res, next) {
   try {
     const balance = await orderService.checkCourierBalance(req.query.provider || 'STEADFAST');
     return ApiResponse.success(res, balance, 'Courier balance retrieved');
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function assignOrders(req, res, next) {
+  try {
+    const data = validate(assignOrdersSchema, req.body);
+    const result = await orderService.assignOrders(data, req.user);
+    return ApiResponse.success(res, result, 'Orders assigned');
   } catch (error) {
     next(error);
   }
