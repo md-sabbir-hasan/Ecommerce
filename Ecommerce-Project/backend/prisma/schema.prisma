@@ -1,0 +1,477 @@
+// This is your Prisma schema file — the single source of truth for your database schema.
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ── Enums ───────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  STAFF
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryArea {
+  INSIDE_DHAKA
+  OUTSIDE_DHAKA
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+enum IncompleteOrderStatus {
+  NEW
+  CONTACTED
+  CONFIRMED
+  CONVERTED
+  CANCELLED
+}
+
+// ── Models ──────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole @default(STAFF)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens        RefreshToken[]
+  orderStatusHistories OrderStatusHistory[]
+  assignedOrders       Order[]              @relation("OrderAssignee")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  description String? @db.Text
+  imageUrl    String? @db.Text
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products Product[]
+
+  @@index([isActive])
+  @@map("categories")
+}
+
+model Product {
+  id               String   @id @default(uuid())
+  name             String
+  slug             String   @unique
+  sku              String?  @unique
+  shortDescription String? @db.Text
+  description      String? @db.Text
+  price            Decimal  @db.Decimal(10, 2)
+  discountPrice    Decimal? @db.Decimal(10, 2)
+  stock            Int      @default(0)
+  isActive         Boolean  @default(true)
+  isFeatured       Boolean  @default(false)
+  categoryId       String?
+  landingContent   Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  category       Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  images         ProductImage[]
+  variants       ProductVariant[]
+  inventories    Inventory[]
+  orderItems     OrderItem[]
+  landingPages         LandingPage[]
+  conversationSessions AIConversationSession[]
+
+  @@index([categoryId])
+  @@index([isActive])
+  @@index([name])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String   @id @default(uuid())
+  productId String
+  url       String @db.Text
+  altText   String? @db.Text
+  isPrimary Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_images")
+}
+
+model ProductVariant {
+  id        String   @id @default(uuid())
+  productId String
+  sku       String?  @unique
+  name      String   // e.g. "Size", "Color"
+  value     String   // e.g. "XL", "Red"
+  stock     Int      @default(0)
+  priceDiff Decimal  @default(0) @db.Decimal(10, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventories Inventory[]
+  orderItems  OrderItem[]
+
+  @@index([productId])
+  @@index([isActive])
+  @@map("product_variants")
+}
+
+model Inventory {
+  id                String   @id @default(uuid())
+  productId         String
+  variantId         String?
+  quantity          Int      @default(0)
+  reservedQuantity  Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([variantId])
+  @@map("inventories")
+}
+
+model Customer {
+  id        String       @id @default(uuid())
+  name      String
+  phone     String       @unique // Normalized Bangladesh mobile number (01XXXXXXXXX)
+  email     String?
+  address   String @db.Text
+  district  String
+  area      DeliveryArea
+  isActive  Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  addresses Address[]
+  orders    Order[]
+
+  @@index([isActive])
+  @@map("customers")
+}
+
+model Address {
+  id            String       @id @default(uuid())
+  customerId    String
+  label         String       @default("Home") // e.g. Home, Office
+  recipientName String
+  phone         String
+  addressLine   String @db.Text
+  district      String
+  thana         String?
+  area          DeliveryArea
+  isDefault     Boolean      @default(false)
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orders   Order[]
+
+  @@index([customerId])
+  @@map("addresses")
+}
+
+model Order {
+  id               String        @id @default(uuid())
+  orderNumber      String        @unique
+  customerId       String
+  addressId        String?
+  status           OrderStatus   @default(PENDING)
+  deliveryArea     DeliveryArea
+  deliveryCharge   Decimal       @db.Decimal(10, 2)
+  subtotal         Decimal       @db.Decimal(10, 2)
+  discountAmount   Decimal       @default(0) @db.Decimal(10, 2)
+  total            Decimal       @db.Decimal(10, 2)
+  paymentMethod    PaymentMethod @default(CASH_ON_DELIVERY)
+  paymentStatus    PaymentStatus @default(UNPAID)
+  note             String? @db.Text
+  shippingName     String?
+  shippingPhone    String?
+  shippingDistrict     String?
+  deliveryAddress      String @db.Text
+  courierProvider      String?
+  courierConsignmentId String?
+  courierTrackingCode  String?
+  courierStatus        String?
+  assignedToId         String?
+  assignedAt           DateTime?
+  courierPayload       Json?
+  dispatchedAt         DateTime?
+  clientEventId        String?
+  ipAddress            String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  customer      Customer             @relation(fields: [customerId], references: [id])
+  address       Address?             @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  assignedTo    User?                @relation("OrderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  items         OrderItem[]
+  statusHistory OrderStatusHistory[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([assignedToId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String   @id @default(uuid())
+  orderId        String
+  productId      String
+  variantId      String?
+  productName    String   @default("")
+  variantInfo    String?
+  quantity       Int
+  unitPrice      Decimal  @db.Decimal(10, 2)
+  discountAmount Decimal  @default(0) @db.Decimal(10, 2)
+  total          Decimal  @db.Decimal(10, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(uuid())
+  orderId     String
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  note        String? @db.Text
+  changedById String?
+  createdAt   DateTime     @default(now())
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_status_history")
+}
+
+model StoreSettings {
+  id                   String   @id @default(uuid())
+  key                  String   @unique @default("default")
+  storeName            String   @default("E-commerce Store")
+  storePhone           String?
+  storeEmail           String?
+  storeAddress         String? @db.Text
+  whatsappNumber       String?
+  announcementText     String? @db.Text
+  insideDhakaCharge    Decimal  @default(60) @db.Decimal(10, 2)
+  outsideDhakaCharge   Decimal  @default(120) @db.Decimal(10, 2)
+  freeDeliveryMinOrder Decimal? @db.Decimal(10, 2)
+  currency             String   @default("BDT")
+  gtmId                String?
+  ga4MeasurementId     String?
+  fbPixelId            String?
+  telegramEnabled      Boolean  @default(false)
+  steadfastEnabled     Boolean  @default(false)
+  steadfastApiKey      String? @db.Text
+  steadfastSecretKey   String? @db.Text
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("store_settings")
+}
+
+model IncompleteOrder {
+  id               String                @id @default(uuid())
+  sessionId        String?
+  customerName     String?
+  phone            String?
+  email            String?
+  address          String? @db.Text
+  district         String?
+  deliveryArea     DeliveryArea?
+  note             String? @db.Text
+  items            Json?
+  subtotal         Decimal?              @db.Decimal(10, 2)
+  deliveryCharge   Decimal?              @db.Decimal(10, 2)
+  total            Decimal?              @db.Decimal(10, 2)
+  status           IncompleteOrderStatus @default(NEW)
+  callAttempts     Int                   @default(0)
+  callNotes        String? @db.Text
+  lastCalledAt     DateTime?
+  convertedOrderId String?
+  source           String?               @default("checkout_form")
+  ipAddress        String?
+  userAgent        String? @db.Text
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([sessionId])
+  @@index([phone])
+  @@index([status])
+  @@index([createdAt])
+  @@map("incomplete_orders")
+}
+
+model LandingPage {
+  id             String   @id @default(uuid())
+  key            String   @unique @default("default")
+  productId      String?
+  sectionOrder   Json
+  heroSection    Json
+  productSection Json
+  benefits       Json
+  features       Json
+  offerSection   Json
+  reviewsSection Json
+  faqSection     Json
+  footerSection  Json
+  siteConfig     Json?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  product   Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  revisions LandingPageRevision[]
+
+  @@map("landing_pages")
+}
+
+// Snapshot of the landing page taken just BEFORE each admin save / restore (undo history)
+model LandingPageRevision {
+  id            String   @id @default(uuid())
+  landingPageId String
+  snapshot      Json
+  source        String   @default("save") @db.VarChar(20)
+  createdByName String?  @db.VarChar(120)
+  createdAt     DateTime @default(now())
+
+  landingPage LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade)
+
+  @@index([landingPageId, createdAt])
+  @@map("landing_page_revisions")
+}
+
+model AIProviderConfig {
+  id              String    @id @default(uuid())
+  key             String    @unique @default("default")
+  provider        String    @default("gemini") @db.VarChar(40)
+  isEnabled       Boolean   @default(false)
+  apiKeyEncrypted String?   @db.Text
+  model           String    @default("gemini-3.8-flash") @db.VarChar(100)
+  lastTestedAt    DateTime?
+  lastTestStatus  String?   @db.VarChar(40)
+  lastTestMessage String?   @db.VarChar(500)
+  updatedById     String?   @db.VarChar(191)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("ai_provider_configs")
+}
+
+// Conversational AI Design Engine — session-based chat with Gemini
+model AIConversationSession {
+  id          String   @id @default(uuid())
+  adminId     String?  @db.VarChar(191)
+  productId   String?
+  title       String   @default("New Design Conversation") @db.VarChar(200)
+  status      String   @default("active") @db.VarChar(20) // active | archived
+  context     Json?    // accumulated session knowledge (preferences, reference analysis, etc.)
+  lastDraft   Json?    // the most recent landing page draft produced in this session
+  designPlan  Json?    // most recent design plan from Gemini
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages AIConversationMessage[]
+  product  Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([adminId, updatedAt])
+  @@index([status, updatedAt])
+  @@map("ai_conversation_sessions")
+}
+
+model AIConversationMessage {
+  id        String   @id @default(uuid())
+  sessionId String
+  role      String   @db.VarChar(20) // admin | assistant
+  content   String   @db.Text
+  metadata  Json?    // { responseType, model, hasDraft, hasImage, ... }
+  createdAt DateTime @default(now())
+
+  session AIConversationSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("ai_conversation_messages")
+}
+
+model AIGenerationLog {
+  id                String   @id @default(uuid())
+  generationType    String   @db.VarChar(40)
+  prompt            String?  @db.Text
+  model             String   @db.VarChar(100)
+  sectionKey        String?  @db.VarChar(60)
+  previousSnapshot  Json?
+  generatedSnapshot Json?
+  status            String   @db.VarChar(30)
+  errorDetails      String?  @db.Text
+  adminId           String?  @db.VarChar(191)
+  adminName         String?  @db.VarChar(120)
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@map("ai_generation_logs")
+}
